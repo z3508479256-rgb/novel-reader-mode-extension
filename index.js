@@ -16,6 +16,9 @@ const DEFAULT_SETTINGS = {
 
 let currentPageIndex = 0;
 let wheelLocked = false;
+let touchStartX = 0;
+let touchStartY = 0;
+let touchPointerActive = false;
 
 /* ▼▼▼ 小说阅读模式：设置初始化与兜底 ▼▼▼ */
 function ensureSettings() {
@@ -269,6 +272,65 @@ function bindOverlayEvents() {
         }, 180);
     }, { passive: true });
 
+    /* ▼▼▼ 小说阅读模式：移动端触摸手势（左右滑动翻页） ▼▼▼ */
+    overlay.addEventListener('touchstart', (event) => {
+        const settings = ensureSettings();
+        if (settings.viewMode !== 'paging') {
+            return;
+        }
+
+        const point = event.touches?.[0];
+        if (!point) {
+            return;
+        }
+        touchPointerActive = true;
+        touchStartX = point.clientX;
+        touchStartY = point.clientY;
+    }, { passive: true });
+
+    overlay.addEventListener('touchend', (event) => {
+        const settings = ensureSettings();
+        if (settings.viewMode !== 'paging' || !touchPointerActive) {
+            return;
+        }
+
+        const point = event.changedTouches?.[0];
+        touchPointerActive = false;
+        if (!point) {
+            return;
+        }
+
+        const deltaX = point.clientX - touchStartX;
+        const deltaY = point.clientY - touchStartY;
+        const absX = Math.abs(deltaX);
+        const absY = Math.abs(deltaY);
+
+        // 只把“明显水平滑动”识别为翻页，避免误触
+        if (absX < 36 || absX <= absY * 1.2) {
+            return;
+        }
+
+        movePage(deltaX < 0 ? 1 : -1);
+    }, { passive: true });
+
+    overlay.addEventListener('touchmove', (event) => {
+        const settings = ensureSettings();
+        if (settings.viewMode !== 'paging' || !touchPointerActive) {
+            return;
+        }
+        const point = event.touches?.[0];
+        if (!point) {
+            return;
+        }
+        const deltaX = Math.abs(point.clientX - touchStartX);
+        const deltaY = Math.abs(point.clientY - touchStartY);
+
+        // 分页模式下，检测到水平拖动时阻止浏览器默认上下滚动
+        if (deltaX > deltaY) {
+            event.preventDefault();
+        }
+    }, { passive: false });
+
     document.addEventListener('keydown', (event) => {
         const isOpen = !overlay.classList.contains('displayNone');
         if (!isOpen) {
@@ -373,17 +435,21 @@ function bindSettingsPanel() {
     lineHeight.value = String(settings.lineHeight);
     pagePadding.value = String(settings.pagePadding);
 
-    viewMode.addEventListener('change', () => {
+    const onViewModeChanged = () => {
         settings.viewMode = viewMode.value;
         saveSettingsDebounced();
         renderReader({ resetPage: false });
-    });
+    };
+    viewMode.addEventListener('change', onViewModeChanged);
+    viewMode.addEventListener('input', onViewModeChanged);
 
-    pageEffect.addEventListener('change', () => {
+    const onPageEffectChanged = () => {
         settings.pageEffect = pageEffect.value;
         saveSettingsDebounced();
         renderReader({ resetPage: false });
-    });
+    };
+    pageEffect.addEventListener('change', onPageEffectChanged);
+    pageEffect.addEventListener('input', onPageEffectChanged);
 
     showNames.addEventListener('change', () => {
         settings.showNames = showNames.checked;

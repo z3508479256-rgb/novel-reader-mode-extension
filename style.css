@@ -7,6 +7,12 @@
     flex-direction: column;
     background: linear-gradient(160deg, #111319 0%, #0f1118 100%);
     color: #e6e9f2;
+    overscroll-behavior: contain;
+}
+
+/* ▼▼▼ 小说阅读模式：打开时锁定页面背景滚动 ▼▼▼ */
+body.novel-reader-open {
+    overflow: hidden;
 }
 
 .novel-reader-toolbar {
@@ -66,6 +72,7 @@
     height: 100%;
     overflow-y: auto;
     padding: 16px;
+    touch-action: pan-y;
 }
 
 .novel-reader-article {
@@ -82,6 +89,7 @@
     position: relative;
     height: 100%;
     overflow: hidden;
+    touch-action: pan-x;
 }
 
 .novel-reader-page {
@@ -98,7 +106,7 @@
     margin: 20px auto;
     padding: var(--novel-page-padding);
     border-radius: 12px;
-    overflow-y: auto;
+    overflow-y: hidden;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.06);
 }
