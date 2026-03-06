@@ -1,0 +1,198 @@
+/* ▼▼▼ 小说阅读模式：全屏阅读层布局 ▼▼▼ */
+.novel-reader-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2500;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(160deg, #111319 0%, #0f1118 100%);
+    color: #e6e9f2;
+}
+
+.novel-reader-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(10, 11, 16, 0.75);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+}
+
+.novel-reader-title {
+    font-size: 14px;
+    opacity: 0.9;
+    letter-spacing: 0.4px;
+}
+
+.novel-reader-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* ▼▼▼ 小说阅读模式：正文排版变量 ▼▼▼ */
+.novel-reader-content {
+    --novel-font-size: 20px;
+    --novel-line-height: 1.8;
+    --novel-page-padding: 24px;
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.novel-reader-empty {
+    margin: auto;
+    opacity: 0.75;
+}
+
+.novel-reader-text {
+    font-size: var(--novel-font-size);
+    line-height: var(--novel-line-height);
+    word-break: break-word;
+    white-space: normal;
+}
+
+.novel-reader-speaker {
+    font-size: 13px;
+    opacity: 0.75;
+    margin-bottom: 10px;
+}
+
+/* ▼▼▼ 小说阅读模式：上下滚动小说流样式 ▼▼▼ */
+.novel-reader-vertical .novel-reader-scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: 16px;
+}
+
+.novel-reader-article {
+    max-width: 900px;
+    margin: 0 auto 18px auto;
+    padding: var(--novel-page-padding);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* ▼▼▼ 小说阅读模式：单页翻页布局 ▼▼▼ */
+.novel-reader-paging .novel-reader-stage {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+}
+
+.novel-reader-page {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    will-change: transform, opacity;
+}
+
+.novel-reader-page-inner {
+    width: min(900px, 100%);
+    margin: 20px auto;
+    padding: var(--novel-page-padding);
+    border-radius: 12px;
+    overflow-y: auto;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.novel-reader-page-meta {
+    font-size: 12px;
+    opacity: 0.66;
+    margin-bottom: 8px;
+}
+
+/* ▼▼▼ 小说阅读模式：淡入淡出动画 ▼▼▼ */
+.nr-fade-in {
+    animation: novel-reader-fade-in 0.24s ease;
+}
+
+.nr-fade-out {
+    animation: novel-reader-fade-out 0.24s ease forwards;
+}
+
+@keyframes novel-reader-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes novel-reader-fade-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+/* ▼▼▼ 小说阅读模式：左右覆盖滑动动画 ▼▼▼ */
+.nr-slide-in-right {
+    animation: novel-reader-slide-in-right 0.24s ease;
+}
+
+.nr-slide-in-left {
+    animation: novel-reader-slide-in-left 0.24s ease;
+}
+
+.nr-slide-out-left {
+    animation: novel-reader-slide-out-left 0.24s ease forwards;
+}
+
+.nr-slide-out-right {
+    animation: novel-reader-slide-out-right 0.24s ease forwards;
+}
+
+@keyframes novel-reader-slide-in-right {
+    from {
+        transform: translateX(14%);
+        opacity: 0.8;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes novel-reader-slide-in-left {
+    from {
+        transform: translateX(-14%);
+        opacity: 0.8;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes novel-reader-slide-out-left {
+    from {
+        transform: translateX(0);
+        opacity: 1;
+    }
+    to {
+        transform: translateX(-14%);
+        opacity: 0.7;
+    }
+}
+
+@keyframes novel-reader-slide-out-right {
+    from {
+        transform: translateX(0);
+        opacity: 1;
+    }
+    to {
+        transform: translateX(14%);
+        opacity: 0.7;
+    }
+}
