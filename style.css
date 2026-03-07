@@ -204,6 +204,11 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     touch-action: pan-x;
 }
 
+/* ▼▼▼ 移动端关键修复：分页模式完全禁用纵向滚动透传 ▼▼▼ */
+.novel-reader-dev-overlay[data-view-mode="paging"] .novel-reader-dev-content {
+    overflow: hidden;
+}
+
 .novel-reader-dev-page {
     position: absolute;
     inset: 0;

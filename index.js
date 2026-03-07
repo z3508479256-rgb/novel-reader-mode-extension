@@ -1142,14 +1142,10 @@ function bindOverlayEvents(overlay) {
     overlay.addEventListener('touchmove', (event) => {
         const settings = ensureSettings();
         if (settings.viewMode !== 'paging' || !touching) return;
-        const point = event.touches?.[0];
-        if (!point) return;
-        const dx = Math.abs(point.clientX - touchStartX);
-        const dy = Math.abs(point.clientY - touchStartY);
-        if (dx > dy) {
-            // 检测到横向手势时，阻止浏览器把它当成上下滚动
-            event.preventDefault();
-        }
+        // 允许目录面板内部滚动，不拦截
+        if (event.target instanceof Element && event.target.closest('#novel_reader_dev_toc_panel')) return;
+        // ▼▼▼ 移动端关键修复：分页模式强制拦截默认竖向滚动 ▼▼▼
+        event.preventDefault();
     }, { passive: false });
 
     overlay.addEventListener('touchend', (event) => {
