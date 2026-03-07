@@ -1,3 +1,4 @@
+/* ▼▼▼ 小说模式：第三方扩展路径（third-party/<name>/ 比内置多一层）▼▼▼ */
 import {
     chat,
     characters,
@@ -8,10 +9,10 @@ import {
     saveSettingsDebounced,
     system_avatar,
     this_chid,
-} from '../../../script.js';
-import { extension_settings } from '../../extensions.js';
-import { download } from '../../utils.js';
-import { user_avatar } from '../../personas.js';
+} from '../../../../script.js';
+import { extension_settings } from '../../../extensions.js';
+import { download } from '../../../utils.js';
+import { user_avatar } from '../../../personas.js';
 
 /* ▼▼▼ 本地测试版：常量与默认配置（仅用于先验证体验） ▼▼▼ */
 const EXTENSION_KEY = 'novelReaderDev';
@@ -371,7 +372,7 @@ function exportAsHtml() {
 async function exportAsEpub() {
     const settings = ensureSettings();
     if (!('JSZip' in globalThis)) {
-        await import('../../../lib/jszip.min.js');
+        await import('../../../../lib/jszip.min.js');
     }
     const zip = new globalThis.JSZip();
 
