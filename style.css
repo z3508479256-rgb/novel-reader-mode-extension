@@ -26,6 +26,12 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     display: none !important;
 }
 
+/* ▼▼▼ 小屏兼容：阅读层高层时，未隐藏顶栏则把顶栏交互层抬到更高 ▼▼▼ */
+body.novel-reader-dev-open:not(.novel-reader-dev-hide-topbar) #top-bar,
+body.novel-reader-dev-open:not(.novel-reader-dev-hide-topbar) #top-settings-holder {
+    z-index: 53000 !important;
+}
+
 /* ▼▼▼ 本地测试版：工具栏（桌面放顶部，移动端会放到底部） ▼▼▼ */
 /* ▼▼▼ 阅读模式：中间点按菜单的顶部信息条 ▼▼▼ */
 .novel-reader-dev-meta-pill {

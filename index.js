@@ -400,7 +400,8 @@ function exportAsHtml() {
 async function exportAsEpub() {
     const settings = ensureSettings();
     if (!('JSZip' in globalThis)) {
-        await import('../../../lib/jszip.min.js');
+        /* ▼▼▼ 第三方扩展路径修正：EPUB 依赖从 public/lib 加载 ▼▼▼ */
+        await import('../../../../lib/jszip.min.js');
     }
     const zip = new globalThis.JSZip();
 
@@ -660,6 +661,8 @@ function createOverlayIfNeeded() {
 }
 
 function openReader() {
+    /* ▼▼▼ 移动端兜底：打开阅读前强制从面板同步一次设置 ▼▼▼ */
+    syncSettingsFromPanel();
     const overlay = createOverlayIfNeeded();
     overlay.classList.remove('displayNone');
     document.body.classList.add('novel-reader-dev-open');
@@ -669,6 +672,40 @@ function openReader() {
     applyCustomCss();
     renderReader({ resetPage: false });
     bindViewportSync();
+}
+
+function syncSettingsFromPanel() {
+    const settings = ensureSettings();
+    const get = (id) => document.getElementById(id);
+    const viewMode = get('novel_reader_dev_view_mode');
+    const pageEffect = get('novel_reader_dev_page_effect');
+    const readerLayout = get('novel_reader_dev_reader_layout');
+    const chapterMode = get('novel_reader_dev_chapter_mode');
+    const chapterGrouping = get('novel_reader_dev_chapter_grouping');
+    const roundsPerChapter = get('novel_reader_dev_rounds_per_chapter');
+    const mergeBook = get('novel_reader_dev_merge_book');
+    const showAvatars = get('novel_reader_dev_show_avatars');
+    const hideTopBar = get('novel_reader_dev_hide_topbar');
+    const hideBottomBar = get('novel_reader_dev_hide_bottombar');
+    const immersiveTextOnly = get('novel_reader_dev_immersive_text_only');
+    const backgroundSelect = get('novel_reader_dev_background_select');
+    const customCss = get('novel_reader_dev_custom_css');
+
+    if (viewMode) settings.viewMode = viewMode.value;
+    if (pageEffect) settings.pageEffect = pageEffect.value;
+    if (readerLayout) settings.readerLayout = readerLayout.value;
+    if (chapterMode) settings.chapterMode = chapterMode.checked;
+    if (chapterGrouping) settings.chapterGrouping = chapterGrouping.value;
+    if (roundsPerChapter) settings.roundsPerChapter = Math.max(1, Math.min(20, Number(roundsPerChapter.value) || 1));
+    if (mergeBook) settings.mergeMessagesAsBook = mergeBook.checked;
+    if (showAvatars) settings.showAvatars = showAvatars.checked;
+    if (hideTopBar) settings.hideTopBarInFullscreen = hideTopBar.checked;
+    if (hideBottomBar) settings.hideBottomBarInFullscreen = hideBottomBar.checked;
+    if (immersiveTextOnly) settings.immersiveTextOnly = immersiveTextOnly.checked;
+    if (backgroundSelect && backgroundSelect.value) settings.activeBackgroundId = backgroundSelect.value;
+    if (customCss) settings.customCss = customCss.value;
+
+    saveSettingsDebounced();
 }
 
 function closeReader() {
@@ -736,8 +773,8 @@ function applyOverlayInsets(overlay, settings) {
         : (bottomRects.length ? Math.max(0, window.innerHeight - Math.min(...bottomRects.map(rect => rect.top))) : 0);
     overlay.style.top = `${Math.max(0, Math.round(topOffset))}px`;
     overlay.style.bottom = `${Math.max(0, Math.round(bottomOffset))}px`;
-    /* ▼▼▼ 顶栏可见时保留中高层级，避免阅读层掉到页面底层 ▼▼▼ */
-    overlay.style.zIndex = settings.hideTopBarInFullscreen ? '52000' : '3000';
+    /* ▼▼▼ 统一高层级，避免小屏布局下被页面其他层遮挡 ▼▼▼ */
+    overlay.style.zIndex = '52000';
 }
 
 function refreshReaderMenuLabels() {
