@@ -1,18 +1,6 @@
-/* ▼▼▼ 小说模式：第三方扩展路径（third-party/<name>/ 比内置多一层）▼▼▼ */
-import {
-    chat,
-    characters,
-    default_avatar,
-    eventSource,
-    event_types,
-    getThumbnailUrl,
-    saveSettingsDebounced,
-    system_avatar,
-    this_chid,
-} from '../../../../script.js';
-import { extension_settings } from '../../../extensions.js';
-import { download } from '../../../utils.js';
-import { user_avatar } from '../../../personas.js';
+import { chat, eventSource, event_types, saveSettingsDebounced, characters, this_chid, getThumbnailUrl } from '../../../script.js';
+import { extension_settings } from '../../extensions.js';
+import { download } from '../../utils.js';
 
 /* ▼▼▼ 本地测试版：常量与默认配置（仅用于先验证体验） ▼▼▼ */
 const EXTENSION_KEY = 'novelReaderDev';
@@ -20,33 +8,34 @@ const CONTAINER_ID = 'novel_reader_dev_container';
 const OVERLAY_ID = 'novel_reader_dev_overlay';
 const DEFAULT_SETTINGS = {
     viewMode: 'paging', // vertical | paging
-    pageEffect: 'slide', // slide | fade | simulation | none
+    pageEffect: 'slide', // slide | fade | none
     showNames: false,
     chapterMode: true,
+    chapterGrouping: 'pair', // pair | fixed
+    roundsPerChapter: 1,
     mergeMessagesAsBook: false,
     hideTopBarInFullscreen: false,
     hideBottomBarInFullscreen: false,
     readerLayout: 'bubble', // bubble | classic
     activeBackgroundId: 'preset-dark',
     backgroundLibrary: [],
-    showAvatars: false,
-    avatarSize: 38,
-    avatarShape: 'circle', // circle | rounded | square
-    avatarPlacement: 'split', // split | left | right
-    fontLibrary: [],
-    activeFontId: 'font-system-default',
+    immersiveTextOnly: false,
     fontSize: 20,
     lineHeight: 1.8,
     paragraphSpacing: 14,
     letterSpacing: 0,
-    textAlign: 'justify', // left | justify
-    firstLineIndent: 0, // em
-    contentWidth: 920, // px
-    articleGap: 14, // px
-    titleScale: 1.15,
-    titleMarginBottom: 12,
     pagePadding: 20,
+    showAvatars: false,
+    avatarPosition: 'left', // left | right | top | inline
+    avatarSize: 34,
+    avatarRadius: 999,
     customCss: '',
+    fontLibrary: [],
+    activeFontId: 'font-system',
+    exportedAppTipsLevel: 'detailed',
+    textAlign: 'left', // left | justify
+    firstLineIndent: 0,
+    contentWidth: 920,
 };
 
 let currentPageIndex = 0;
@@ -58,9 +47,8 @@ let touching = false;
 let currentReaderModel = { pages: [], chapters: [], chapterToPageMap: [] };
 let pageTransitioning = false;
 let queuedPageStep = 0;
-let menuVisible = false;
-let backButtonToneToken = 0;
-let dragState = null;
+const imageLuminanceCache = new Map();
+let viewportSyncBound = false;
 
 /* ▼▼▼ 本地测试版：设置初始化与兜底 ▼▼▼ */
 function ensureSettings() {
@@ -69,9 +57,11 @@ function ensureSettings() {
     }
     const settings = extension_settings[EXTENSION_KEY];
     settings.viewMode = ['vertical', 'paging'].includes(settings.viewMode) ? settings.viewMode : DEFAULT_SETTINGS.viewMode;
-    settings.pageEffect = ['slide', 'fade', 'simulation', 'none'].includes(settings.pageEffect) ? settings.pageEffect : DEFAULT_SETTINGS.pageEffect;
+    settings.pageEffect = ['slide', 'fade', 'none'].includes(settings.pageEffect) ? settings.pageEffect : DEFAULT_SETTINGS.pageEffect;
     settings.showNames = Boolean(settings.showNames);
     settings.chapterMode = settings.chapterMode !== false;
+    settings.chapterGrouping = ['pair', 'fixed'].includes(settings.chapterGrouping) ? settings.chapterGrouping : DEFAULT_SETTINGS.chapterGrouping;
+    settings.roundsPerChapter = Number.isFinite(Number(settings.roundsPerChapter)) ? Number(settings.roundsPerChapter) : DEFAULT_SETTINGS.roundsPerChapter;
     settings.mergeMessagesAsBook = Boolean(settings.mergeMessagesAsBook);
     settings.hideTopBarInFullscreen = Boolean(settings.hideTopBarInFullscreen);
     settings.hideBottomBarInFullscreen = Boolean(settings.hideBottomBarInFullscreen);
@@ -93,37 +83,36 @@ function ensureSettings() {
     if (!settings.backgroundLibrary.some(item => item.id === settings.activeBackgroundId)) {
         settings.activeBackgroundId = settings.backgroundLibrary[0]?.id || 'preset-dark';
     }
-    settings.showAvatars = Boolean(settings.showAvatars);
-    settings.avatarSize = Number.isFinite(Number(settings.avatarSize)) ? Number(settings.avatarSize) : DEFAULT_SETTINGS.avatarSize;
-    settings.avatarShape = ['circle', 'rounded', 'square'].includes(settings.avatarShape) ? settings.avatarShape : DEFAULT_SETTINGS.avatarShape;
-    settings.avatarPlacement = ['split', 'left', 'right'].includes(settings.avatarPlacement) ? settings.avatarPlacement : DEFAULT_SETTINGS.avatarPlacement;
-    settings.fontLibrary = Array.isArray(settings.fontLibrary)
-        ? settings.fontLibrary.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string')
-        : [];
-    /* ▼▼▼ 本地测试版：字体图库初始化（系统默认 + 可上传 + 可外链） ▼▼▼ */
-    const hasDefaultFont = settings.fontLibrary.some(item => item.id === 'font-system-default');
-    if (!hasDefaultFont) {
-        settings.fontLibrary = [
-            { id: 'font-system-default', name: '系统默认', type: 'preset', family: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
-            ...settings.fontLibrary,
-        ];
-    }
-    settings.activeFontId = String(settings.activeFontId ?? DEFAULT_SETTINGS.activeFontId);
-    if (!settings.fontLibrary.some(item => item.id === settings.activeFontId)) {
-        settings.activeFontId = 'font-system-default';
-    }
+    settings.immersiveTextOnly = Boolean(settings.immersiveTextOnly);
     settings.fontSize = Number.isFinite(Number(settings.fontSize)) ? Number(settings.fontSize) : DEFAULT_SETTINGS.fontSize;
     settings.lineHeight = Number.isFinite(Number(settings.lineHeight)) ? Number(settings.lineHeight) : DEFAULT_SETTINGS.lineHeight;
     settings.paragraphSpacing = Number.isFinite(Number(settings.paragraphSpacing)) ? Number(settings.paragraphSpacing) : DEFAULT_SETTINGS.paragraphSpacing;
     settings.letterSpacing = Number.isFinite(Number(settings.letterSpacing)) ? Number(settings.letterSpacing) : DEFAULT_SETTINGS.letterSpacing;
+    settings.pagePadding = Number.isFinite(Number(settings.pagePadding)) ? Number(settings.pagePadding) : DEFAULT_SETTINGS.pagePadding;
+    settings.showAvatars = Boolean(settings.showAvatars);
+    settings.avatarPosition = ['left', 'right', 'top', 'inline'].includes(settings.avatarPosition) ? settings.avatarPosition : DEFAULT_SETTINGS.avatarPosition;
+    settings.avatarSize = Number.isFinite(Number(settings.avatarSize)) ? Number(settings.avatarSize) : DEFAULT_SETTINGS.avatarSize;
+    settings.avatarRadius = Number.isFinite(Number(settings.avatarRadius)) ? Number(settings.avatarRadius) : DEFAULT_SETTINGS.avatarRadius;
+    settings.customCss = typeof settings.customCss === 'string' ? settings.customCss : DEFAULT_SETTINGS.customCss;
+    settings.exportedAppTipsLevel = ['simple', 'detailed'].includes(settings.exportedAppTipsLevel) ? settings.exportedAppTipsLevel : DEFAULT_SETTINGS.exportedAppTipsLevel;
     settings.textAlign = ['left', 'justify'].includes(settings.textAlign) ? settings.textAlign : DEFAULT_SETTINGS.textAlign;
     settings.firstLineIndent = Number.isFinite(Number(settings.firstLineIndent)) ? Number(settings.firstLineIndent) : DEFAULT_SETTINGS.firstLineIndent;
     settings.contentWidth = Number.isFinite(Number(settings.contentWidth)) ? Number(settings.contentWidth) : DEFAULT_SETTINGS.contentWidth;
-    settings.articleGap = Number.isFinite(Number(settings.articleGap)) ? Number(settings.articleGap) : DEFAULT_SETTINGS.articleGap;
-    settings.titleScale = Number.isFinite(Number(settings.titleScale)) ? Number(settings.titleScale) : DEFAULT_SETTINGS.titleScale;
-    settings.titleMarginBottom = Number.isFinite(Number(settings.titleMarginBottom)) ? Number(settings.titleMarginBottom) : DEFAULT_SETTINGS.titleMarginBottom;
-    settings.pagePadding = Number.isFinite(Number(settings.pagePadding)) ? Number(settings.pagePadding) : DEFAULT_SETTINGS.pagePadding;
-    settings.customCss = typeof settings.customCss === 'string' ? settings.customCss : DEFAULT_SETTINGS.customCss;
+    settings.roundsPerChapter = Math.max(1, Math.min(20, settings.roundsPerChapter || 1));
+    settings.fontLibrary = Array.isArray(settings.fontLibrary)
+        ? settings.fontLibrary.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string')
+        : [];
+    if (!settings.fontLibrary.some(item => item.id === 'font-system')) {
+        settings.fontLibrary.unshift({
+            id: 'font-system',
+            name: '系统默认',
+            family: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            type: 'preset',
+        });
+    }
+    if (!settings.fontLibrary.some(item => item.id === settings.activeFontId)) {
+        settings.activeFontId = 'font-system';
+    }
     return settings;
 }
 
@@ -146,6 +135,130 @@ function notify(message, type = 'info') {
     console[type === 'error' ? 'error' : 'log']('[NovelReaderDev]', message);
 }
 
+/* ▼▼▼ 阅读模式：头像与字体工具函数（支持持久化设置） ▼▼▼ */
+function normalizeUrl(input) {
+    const value = String(input || '').trim();
+    if (!value) return '';
+    try {
+        return new URL(value, location.origin).toString();
+    } catch {
+        return value;
+    }
+}
+
+/* ▼▼▼ 阅读模式：头像兜底（优先消息头像，缺失时回退到酒馆当前头像） ▼▼▼ */
+function getDefaultAvatarByRole(isUser) {
+    if (!isUser) {
+        const currentChar = Number.isInteger(this_chid) ? characters?.[this_chid] : null;
+        if (currentChar?.avatar) {
+            return getThumbnailUrl('avatar', currentChar.avatar);
+        }
+    }
+    const selector = isUser
+        ? '.mes[is_user="true"] .mesAvatarWrapper .avatar img'
+        : '.mes[is_user="false"][is_system="false"] .mesAvatarWrapper .avatar img';
+    const imgs = document.querySelectorAll(selector);
+    const lastImg = imgs.length ? imgs[imgs.length - 1] : null;
+    const src = lastImg?.getAttribute('src') || '';
+    return src ? normalizeUrl(src) : '';
+}
+
+function resolveMessageAvatar(msg, isUser) {
+    const candidates = [
+        msg?.force_avatar,
+        msg?.original_avatar,
+        msg?.avatar,
+        msg?.extra?.avatar,
+        msg?.extra?.image,
+    ].filter(Boolean);
+
+    const raw = candidates[0] || '';
+    if (!raw) return getDefaultAvatarByRole(isUser);
+    if (/^(data:|https?:|blob:)/i.test(raw)) return raw;
+    if (raw.startsWith('/')) return raw;
+    if (raw.startsWith('characters/') || raw.startsWith('User Avatars/')) return `/${raw}`;
+    return normalizeUrl(raw) || getDefaultAvatarByRole(isUser);
+}
+
+function getActiveFont(settings) {
+    return settings.fontLibrary.find(item => item.id === settings.activeFontId)
+        || settings.fontLibrary.find(item => item.id === 'font-system')
+        || { id: 'font-system', name: '系统默认', family: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', type: 'preset' };
+}
+
+function buildFontFaceCss(settings) {
+    const active = getActiveFont(settings);
+    if (!active || active.id === 'font-system') return '';
+    const src = active.type === 'uploaded' ? active.dataUrl : active.url;
+    if (!src) return '';
+    return `
+@font-face {
+    font-family: "${active.family}";
+    src: url("${src}");
+    font-display: swap;
+}`;
+}
+
+function applyCustomCss() {
+    const settings = ensureSettings();
+    const overlay = document.getElementById(OVERLAY_ID);
+    if (!overlay) return;
+    const styleId = 'novel_reader_dev_custom_css';
+    let styleTag = document.getElementById(styleId);
+    if (!styleTag) {
+        styleTag = document.createElement('style');
+        styleTag.id = styleId;
+        document.head.appendChild(styleTag);
+    }
+    styleTag.textContent = `
+/* ▼▼▼ 用户自定义 CSS（阅读模式） ▼▼▼ */
+${String(settings.customCss || '')}
+`;
+}
+
+async function estimateImageLuminance(url) {
+    if (!url) return null;
+    if (imageLuminanceCache.has(url)) return imageLuminanceCache.get(url);
+    const result = await new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = 16;
+                canvas.height = 16;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                if (!ctx) return resolve(null);
+                ctx.drawImage(img, 0, 0, 16, 16);
+                const { data } = ctx.getImageData(0, 0, 16, 16);
+                let total = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i] / 255;
+                    const g = data[i + 1] / 255;
+                    const b = data[i + 2] / 255;
+                    total += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                }
+                resolve(total / (data.length / 4));
+            } catch {
+                resolve(null);
+            }
+        };
+        img.onerror = () => resolve(null);
+        img.src = url;
+    });
+    imageLuminanceCache.set(url, result);
+    return result;
+}
+
+function getExportAppTips() {
+    return `
+用途说明：
+- 导出仅用于把聊天记录放到外部阅读 App 阅读，不支持回导入酒馆继续对话。
+- 更推荐 EPUB：目录/分页更稳定，适合长文阅读和书架管理。
+- EPUB 中的美化是静态排版，不支持酒馆内的交互行为（按钮/菜单/实时逻辑不会保留）。
+- 推荐阅读 App：小米多看、Reeden。`;
+}
+
 /* ▼▼▼ 本地测试版：把正文格式化为段落，支持段间距调节 ▼▼▼ */
 function formatBookTextHtml(text) {
     const paragraphs = String(text || '')
@@ -162,129 +275,33 @@ function formatBookTextHtml(text) {
         .join('');
 }
 
-/* ▼▼▼ 本地测试版：按酒馆主题逻辑提取消息头像（user/char） ▼▼▼ */
-function getMessageAvatarUrl(message) {
-    if (!message) return '';
-    if (message.force_avatar) {
-        return String(message.force_avatar);
-    }
-    if (message.isUser) {
-        return getThumbnailUrl('persona', user_avatar);
-    }
-    if (this_chid === undefined) {
-        return system_avatar;
-    }
-    if (characters[this_chid] && characters[this_chid].avatar !== 'none') {
-        return getThumbnailUrl('avatar', characters[this_chid].avatar);
-    }
-    return default_avatar;
-}
-
-/* ▼▼▼ 本地测试版：章节头像条（可在 CSS 中控制位置/大小/风格） ▼▼▼ */
-function renderChapterAvatarsHtml(avatars = [], settings, { onlyFirstPart = false, partIndex = 1 } = {}) {
+function renderAvatarStripHtml(page, settings) {
     if (!settings.showAvatars) return '';
-    if (onlyFirstPart && partIndex !== 1) return '';
-    if (!Array.isArray(avatars) || avatars.length === 0) return '';
-
-    const placementClass = `avatar-placement-${settings.avatarPlacement}`;
-    const shapeClass = `avatar-shape-${settings.avatarShape}`;
-    const items = avatars.map(item => `
-        <div class="novel-reader-dev-avatar-item ${item.isUser ? 'is-user' : 'is-char'}" title="${escapeHtml(item.name || '')}">
-            <img src="${escapeHtml(item.avatarUrl || '')}" alt="${escapeHtml(item.name || '')}">
+    const avatarUrl = page?.speakerAvatarUrl || '';
+    if (!avatarUrl) return '';
+    return `
+<div class="novel-reader-dev-avatar-strip">
+    <div class="novel-reader-dev-avatar-item ${page?.isUser ? 'is-user' : 'is-char'}">
+        <div class="avatar">
+            <img class="novel-reader-dev-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(page?.chapterSpeaker || '')}">
         </div>
-    `).join('');
-
-    return `<div class="novel-reader-dev-avatars ${placementClass} ${shapeClass}">${items}</div>`;
-}
-
-function getActiveFont(settings) {
-    return settings.fontLibrary.find(item => item.id === settings.activeFontId) || settings.fontLibrary[0] || { id: 'font-system-default', family: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' };
-}
-
-/* ▼▼▼ 本地测试版：根据字体来源生成可复用 CSS 片段（阅读/导出共用） ▼▼▼ */
-function buildFontCss(settings) {
-    const font = getActiveFont(settings);
-    if (!font || font.id === 'font-system-default') {
-        return { fontFaceCss: '', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' };
-    }
-    const familyName = `NRDev_${font.id.replaceAll(/[^a-zA-Z0-9_-]/g, '_')}`;
-    if (font.type === 'uploaded' && font.dataUrl) {
-        return {
-            fontFaceCss: `@font-face { font-family: "${familyName}"; src: url("${font.dataUrl}"); font-display: swap; }`,
-            fontFamily: `"${familyName}", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`,
-        };
-    }
-    if (font.type === 'url' && font.url) {
-        return {
-            fontFaceCss: `@font-face { font-family: "${familyName}"; src: url("${font.url}"); font-display: swap; }`,
-            fontFamily: `"${familyName}", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`,
-        };
-    }
-    return { fontFaceCss: '', fontFamily: font.family || '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' };
-}
-
-/* ▼▼▼ 本地测试版：根据背景明暗自适应返回键颜色（浅底深色箭头，深底浅色箭头） ▼▼▼ */
-async function updateBackButtonTone() {
-    const overlay = document.getElementById(OVERLAY_ID);
-    const settings = ensureSettings();
-    if (!overlay) return;
-    const activeBg = getBackgroundById(settings, settings.activeBackgroundId);
-    const token = ++backButtonToneToken;
-
-    if (activeBg?.presetKind === 'light') {
-        overlay.setAttribute('data-back-tone', 'dark');
-        return;
-    }
-    if (activeBg?.presetKind === 'dark' || activeBg?.presetKind === 'transparent' || !activeBg) {
-        overlay.setAttribute('data-back-tone', 'light');
-        return;
-    }
-    if (activeBg?.type !== 'uploaded' || !activeBg?.dataUrl) {
-        overlay.setAttribute('data-back-tone', 'light');
-        return;
-    }
-
-    try {
-        const img = await new Promise((resolve, reject) => {
-            const image = new Image();
-            image.onload = () => resolve(image);
-            image.onerror = reject;
-            image.src = activeBg.dataUrl;
-        });
-        if (token !== backButtonToneToken) return;
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        canvas.width = 32;
-        canvas.height = 32;
-        ctx.drawImage(img, 0, 0, 32, 32);
-        const pixels = ctx.getImageData(0, 0, 32, 32).data;
-        let sum = 0;
-        for (let i = 0; i < pixels.length; i += 4) {
-            const r = pixels[i];
-            const g = pixels[i + 1];
-            const b = pixels[i + 2];
-            sum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        }
-        const avgLuma = sum / (pixels.length / 4);
-        overlay.setAttribute('data-back-tone', avgLuma >= 150 ? 'dark' : 'light');
-    } catch {
-        overlay.setAttribute('data-back-tone', 'light');
-    }
+    </div>
+</div>`;
 }
 
 /* ▼▼▼ 本地测试版：导出内容渲染（沿用当前阅读设置） ▼▼▼ */
 function buildExportCss(settings) {
     const isClassic = settings.readerLayout === 'classic';
     const activeBg = getBackgroundById(settings, settings.activeBackgroundId);
-    const fontCss = buildFontCss(settings);
     const textColor = activeBg?.presetKind === 'light' ? '#222' : '#e9ecf5';
     const bodyBg = isClassic && activeBg?.presetKind === 'light' ? '#f5f5f5' : '#10131b';
     const bubbleBg = isClassic ? 'transparent' : 'rgba(255,255,255,0.04)';
     const bubbleBorder = isClassic ? '0' : '1px solid rgba(255,255,255,0.10)';
 
+    const fontFaceCss = buildFontFaceCss(settings);
+    const activeFont = getActiveFont(settings);
     return `
-        ${fontCss.fontFaceCss}
+        ${fontFaceCss}
         body {
             margin: 0;
             padding: 24px;
@@ -293,10 +310,10 @@ function buildExportCss(settings) {
             font-size: ${settings.fontSize}px;
             line-height: ${settings.lineHeight};
             letter-spacing: ${settings.letterSpacing}px;
-            font-family: ${fontCss.fontFamily};
+            font-family: ${activeFont.family};
         }
         .chapter {
-            margin: 0 auto ${settings.articleGap}px auto;
+            margin: 0 auto 20px auto;
             max-width: ${settings.contentWidth}px;
             border-radius: 12px;
             background: ${bubbleBg};
@@ -305,13 +322,24 @@ function buildExportCss(settings) {
         }
         .chapter h2 {
             margin: 0 0 14px 0;
-            font-size: ${Math.round(settings.fontSize * settings.titleScale)}px;
+            font-size: ${Math.round(settings.fontSize * 1.18)}px;
             line-height: 1.2;
         }
         .speaker {
             margin: 0 0 10px 0;
             font-size: 0.85em;
             opacity: 0.75;
+        }
+        .avatars {
+            display: flex;
+            gap: 8px;
+            margin: 0 0 12px 0;
+        }
+        .avatars img {
+            width: ${settings.avatarSize}px;
+            height: ${settings.avatarSize}px;
+            border-radius: ${settings.avatarRadius}px;
+            object-fit: cover;
         }
         .content p {
             margin: 0 0 ${settings.paragraphSpacing}px 0;
@@ -321,11 +349,6 @@ function buildExportCss(settings) {
         .content p:last-child {
             margin-bottom: 0;
         }
-        h2 {
-            margin-bottom: ${settings.titleMarginBottom}px;
-            font-size: ${Math.round(settings.fontSize * settings.titleScale)}px;
-        }
-        ${settings.customCss || ''}
     `;
 }
 
@@ -335,15 +358,19 @@ function buildExportBodyHtml(settings) {
 
     return chapters.map((chapter, chapterIndex) => {
         const chapterText = chapter.entries.map(entry => {
-            if (settings.mergeMessagesAsBook) return entry.text;
+            if (settings.mergeMessagesAsBook || settings.showAvatars) return entry.text;
             return `${entry.name}\n${entry.text}`;
         }).join('\n\n');
 
         const speaker = [...new Set(chapter.entries.map(entry => entry.name).filter(Boolean))].join(' / ');
+        const avatars = chapter.entries
+            .filter(entry => entry.avatarUrl)
+            .filter((entry, idx, arr) => arr.findIndex(item => item.avatarUrl === entry.avatarUrl) === idx);
         return `
             <section class="chapter">
                 <h2>${escapeHtml(chapter.title || `第 ${chapterIndex + 1} 章`)}</h2>
-                ${settings.showNames ? `<div class="speaker">${escapeHtml(speaker)}</div>` : ''}
+                ${settings.showNames && !settings.showAvatars ? `<div class="speaker">${escapeHtml(speaker)}</div>` : ''}
+                ${settings.showAvatars ? `<div class="avatars">${avatars.map(item => `<img src="${escapeHtml(item.avatarUrl)}" alt="${escapeHtml(item.name || '')}" />`).join('')}</div>` : ''}
                 <div class="content">${formatBookTextHtml(chapterText)}</div>
             </section>
         `;
@@ -366,13 +393,13 @@ function exportAsHtml() {
 </html>`;
     const fileName = `novel-reader-export-${Date.now()}.html`;
     download(html, fileName, 'text/html;charset=utf-8');
-    notify('HTML 已导出。推荐：桌面排版预览用 Edge/Chrome；安卓轻量阅读用 Kiwi；需要目录与书签建议用 ReadEra 导入 HTML。', 'success');
+    notify(`HTML 已导出。\n${getExportAppTips()}`, 'success');
 }
 
 async function exportAsEpub() {
     const settings = ensureSettings();
     if (!('JSZip' in globalThis)) {
-        await import('../../../../lib/jszip.min.js');
+        await import('../../../lib/jszip.min.js');
     }
     const zip = new globalThis.JSZip();
 
@@ -444,7 +471,7 @@ async function exportAsEpub() {
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     const fileName = `novel-reader-export-${Date.now()}.epub`;
     download(blob, fileName, 'application/epub+zip');
-    notify('EPUB 已导出。推荐：ReadEra（兼容稳）、Moon+ Reader（排版强）、Lithium（简洁）。iOS 可用 Apple Books。', 'success');
+    notify(`EPUB 已导出。\n${getExportAppTips()}`, 'success');
 }
 
 /* ▼▼▼ 本地测试版：把聊天拆成“可翻页片段”（防止一条超长消息导致只能竖滑） ▼▼▼ */
@@ -479,18 +506,12 @@ function splitMessageIntoPages(text, approxSize = 800) {
 function getBaseMessages() {
     return chat
         .filter(item => item && !item.is_system && typeof item.mes === 'string' && item.mes.trim() && item.mes.trim() !== '...')
-        .map(item => {
-            const message = {
-                name: item.name || (item.is_user ? '你' : '角色'),
-                text: item.mes.trim(),
-                isUser: Boolean(item.is_user),
-                force_avatar: item.force_avatar || '',
-            };
-            return {
-                ...message,
-                avatarUrl: getMessageAvatarUrl(message),
-            };
-        });
+        .map(item => ({
+            name: item.name || (item.is_user ? '你' : '角色'),
+            text: item.mes.trim(),
+            isUser: Boolean(item.is_user),
+            avatarUrl: resolveMessageAvatar(item, Boolean(item.is_user)),
+        }));
 }
 
 function buildChapters(messages, settings) {
@@ -501,32 +522,27 @@ function buildChapters(messages, settings) {
         }));
     }
 
-    const chapters = [];
-    let draftChapter = [];
-
+    /* ▼▼▼ 先把消息组织成“轮次”：user 开始，到下一条 user 前结束 ▼▼▼ */
+    const turns = [];
+    let draftTurn = [];
     for (const msg of messages) {
-        if (msg.isUser) {
-            if (draftChapter.length > 0) {
-                chapters.push({ entries: draftChapter });
-            }
-            draftChapter = [msg];
-            continue;
+        if (msg.isUser && draftTurn.length > 0) {
+            turns.push(draftTurn);
+            draftTurn = [msg];
+        } else {
+            draftTurn.push(msg);
         }
-
-        if (draftChapter.length === 0) {
-            draftChapter = [msg];
-            chapters.push({ entries: draftChapter });
-            draftChapter = [];
-            continue;
-        }
-
-        draftChapter.push(msg);
-        chapters.push({ entries: draftChapter });
-        draftChapter = [];
     }
+    if (draftTurn.length > 0) turns.push(draftTurn);
 
-    if (draftChapter.length > 0) {
-        chapters.push({ entries: draftChapter });
+    /* ▼▼▼ 章节策略：1轮1章，或每 N 轮一章 ▼▼▼ */
+    const roundsPerChapter = settings.chapterGrouping === 'fixed'
+        ? Math.max(1, Number(settings.roundsPerChapter) || 1)
+        : 1;
+    const chapters = [];
+    for (let i = 0; i < turns.length; i += roundsPerChapter) {
+        const group = turns.slice(i, i + roundsPerChapter).flat();
+        chapters.push({ entries: group });
     }
 
     return chapters.map((item, idx) => ({
@@ -546,26 +562,31 @@ function buildReaderModel() {
 
     chapters.forEach((chapter, chapterIdx) => {
         chapterToPageMap[chapterIdx] = pages.length;
-        const chapterSpeaker = [...new Set(chapter.entries.map(entry => entry.name).filter(Boolean))].join(' / ');
-        const chapterAvatars = [];
-        chapter.entries.forEach(entry => {
-            const avatarUrl = entry.avatarUrl || getMessageAvatarUrl(entry);
-            if (!avatarUrl) return;
-            const key = `${entry.isUser ? 'u' : 'c'}:${avatarUrl}`;
-            if (chapterAvatars.some(item => item.key === key)) return;
-            chapterAvatars.push({
-                key,
-                name: entry.name,
-                isUser: Boolean(entry.isUser),
-                avatarUrl,
+        if (settings.showAvatars) {
+            /* ▼▼▼ 显示头像时按“单条消息”分页，避免每页并排显示多头像 ▼▼▼ */
+            chapter.entries.forEach((entry, entryIdx) => {
+                const parts = splitMessageIntoPages(entry.text, approxSize);
+                parts.forEach((part, partIdx) => {
+                    pages.push({
+                        chapterIndex: chapterIdx,
+                        chapterTitle: chapter.title,
+                        chapterSpeaker: entry.name,
+                        speakerAvatarUrl: entry.avatarUrl || getDefaultAvatarByRole(entry.isUser),
+                        isUser: entry.isUser,
+                        text: part,
+                        partIndex: partIdx + 1,
+                        partTotal: parts.length,
+                        showChapterTitle: entryIdx === 0 && partIdx === 0,
+                        segmentLabel: `${chapterIdx + 1}-${entryIdx + 1}-${partIdx + 1}`,
+                    });
+                });
             });
-        });
+            return;
+        }
 
-        /* ▼▼▼ 每章正文拼接：可选择“书籍模式”去除人物边界 ▼▼▼ */
+        const chapterSpeaker = [...new Set(chapter.entries.map(entry => entry.name).filter(Boolean))].join(' / ');
         const chapterText = chapter.entries.map(entry => {
-            if (settings.mergeMessagesAsBook) {
-                return entry.text;
-            }
+            if (settings.mergeMessagesAsBook) return entry.text;
             return `${entry.name}\n${entry.text}`;
         }).join('\n\n');
 
@@ -575,10 +596,12 @@ function buildReaderModel() {
                 chapterIndex: chapterIdx,
                 chapterTitle: chapter.title,
                 chapterSpeaker,
-                chapterAvatars,
+                speakerAvatarUrl: '',
+                isUser: false,
                 text: part,
                 partIndex: partIdx + 1,
                 partTotal: parts.length,
+                showChapterTitle: partIdx === 0,
                 segmentLabel: `${chapterIdx + 1}-${partIdx + 1}`,
             });
         });
@@ -607,23 +630,26 @@ function createOverlayIfNeeded() {
         </button>
         <div id="novel_reader_dev_content" class="novel-reader-dev-content"></div>
         <div id="novel_reader_dev_empty" class="novel-reader-dev-empty displayNone">当前聊天还没有可阅读内容。</div>
-        <div id="novel_reader_dev_menu" class="novel-reader-dev-menu displayNone">
-            <div class="novel-reader-dev-menu-meta" id="novel_reader_dev_meta">模式: --</div>
-            <div class="novel-reader-dev-menu-actions">
-                <button id="novel_reader_dev_toc" class="menu_button menu_button_icon">目录</button>
-                <button id="novel_reader_dev_prev" class="menu_button menu_button_icon">上一页</button>
-                <button id="novel_reader_dev_next" class="menu_button menu_button_icon">下一页</button>
-                <button id="novel_reader_dev_toggle_topbar" class="menu_button menu_button_icon">顶栏</button>
-                <button id="novel_reader_dev_toggle_bottombar" class="menu_button menu_button_icon">底栏</button>
-                <button id="novel_reader_dev_close" class="menu_button menu_button_icon">退出阅读</button>
-            </div>
-        </div>
         <div id="novel_reader_dev_toc_panel" class="novel-reader-dev-toc-panel displayNone">
             <div class="novel-reader-dev-toc-header">
                 <b>章节目录</b>
                 <button id="novel_reader_dev_toc_close" class="menu_button menu_button_icon">关闭目录</button>
             </div>
             <div id="novel_reader_dev_toc_list" class="novel-reader-dev-toc-list"></div>
+        </div>
+        <div id="novel_reader_dev_center_menu" class="novel-reader-dev-center-menu displayNone">
+            <div class="novel-reader-dev-center-menu-row">
+                <button id="novel_reader_dev_prev" class="menu_button menu_button_icon">上一页</button>
+                <button id="novel_reader_dev_next" class="menu_button menu_button_icon">下一页</button>
+                <button id="novel_reader_dev_toc" class="menu_button menu_button_icon">目录</button>
+                <button id="novel_reader_dev_close" class="menu_button menu_button_icon">退出</button>
+            </div>
+            <div class="novel-reader-dev-center-menu-row">
+                <button id="novel_reader_dev_action_toggle_topbar" class="menu_button menu_button_icon">切换顶栏</button>
+                <button id="novel_reader_dev_action_toggle_bottombar" class="menu_button menu_button_icon">切换底栏</button>
+                <button id="novel_reader_dev_action_toggle_names" class="menu_button menu_button_icon">切换名字</button>
+                <button id="novel_reader_dev_action_toggle_avatars" class="menu_button menu_button_icon">切换头像</button>
+            </div>
         </div>
     `;
 
@@ -636,12 +662,12 @@ function openReader() {
     const overlay = createOverlayIfNeeded();
     overlay.classList.remove('displayNone');
     document.body.classList.add('novel-reader-dev-open');
-    menuVisible = false;
-    overlay.querySelector('#novel_reader_dev_menu')?.classList.add('displayNone');
     applyFullscreenVisibility();
     applyReaderVisualMode();
     refreshReaderMenuLabels();
+    applyCustomCss();
     renderReader({ resetPage: false });
+    bindViewportSync();
 }
 
 function closeReader() {
@@ -650,7 +676,29 @@ function closeReader() {
     overlay.classList.add('displayNone');
     document.body.classList.remove('novel-reader-dev-open');
     document.body.classList.remove('novel-reader-dev-hide-topbar', 'novel-reader-dev-hide-bottombar');
-    menuVisible = false;
+    unbindViewportSync();
+}
+
+/* ▼▼▼ 阅读模式：窗口变化时同步阅读层边距，确保顶栏/底栏可点 ▼▼▼ */
+function syncOverlayInsetsIfOpen() {
+    const overlay = document.getElementById(OVERLAY_ID);
+    if (!overlay || overlay.classList.contains('displayNone')) return;
+    const settings = ensureSettings();
+    applyOverlayInsets(overlay, settings);
+}
+
+function bindViewportSync() {
+    if (viewportSyncBound) return;
+    viewportSyncBound = true;
+    window.addEventListener('resize', syncOverlayInsetsIfOpen);
+    window.visualViewport?.addEventListener('resize', syncOverlayInsetsIfOpen);
+}
+
+function unbindViewportSync() {
+    if (!viewportSyncBound) return;
+    viewportSyncBound = false;
+    window.removeEventListener('resize', syncOverlayInsetsIfOpen);
+    window.visualViewport?.removeEventListener('resize', syncOverlayInsetsIfOpen);
 }
 
 /* ▼▼▼ 本地测试版：全屏可见性控制（顶栏/底栏） ▼▼▼ */
@@ -662,17 +710,45 @@ function applyFullscreenVisibility() {
     document.body.classList.toggle('novel-reader-dev-hide-bottombar', Boolean(isOpen && settings.hideBottomBarInFullscreen));
 
     if (overlay) {
-        /* ▼▼▼ 自动纯净阅读：顶栏和底栏都隐藏时，进入纯净内容态 ▼▼▼ */
-        overlay.classList.toggle('novel-reader-dev-clean', Boolean(settings.hideTopBarInFullscreen && settings.hideBottomBarInFullscreen));
+        overlay.classList.toggle('novel-reader-dev-immersive', Boolean(settings.immersiveTextOnly));
+        applyOverlayInsets(overlay, settings);
     }
+}
+
+/* ▼▼▼ 阅读模式：精确计算顶栏/底栏可交互区域，避免被阅读层拦截 ▼▼▼ */
+function getVisibleRect(selector) {
+    const el = document.querySelector(selector);
+    if (!el) return null;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return null;
+    const rect = el.getBoundingClientRect();
+    if (!rect || rect.height <= 0 || rect.width <= 0) return null;
+    return rect;
+}
+
+function applyOverlayInsets(overlay, settings) {
+    const topRects = [getVisibleRect('#top-bar'), getVisibleRect('#top-settings-holder')].filter(Boolean);
+    const bottomRects = [getVisibleRect('#form_sheld'), getVisibleRect('#send_form')].filter(Boolean);
+    const topOffset = settings.hideTopBarInFullscreen ? 0 : (topRects.length ? Math.max(...topRects.map(rect => rect.bottom)) : 0);
+    const bottomOffset = settings.hideBottomBarInFullscreen
+        ? 0
+        : (bottomRects.length ? Math.max(0, window.innerHeight - Math.min(...bottomRects.map(rect => rect.top))) : 0);
+    overlay.style.top = `${Math.max(0, Math.round(topOffset))}px`;
+    overlay.style.bottom = `${Math.max(0, Math.round(bottomOffset))}px`;
+    /* ▼▼▼ 顶栏可见时保留中高层级，避免阅读层掉到页面底层 ▼▼▼ */
+    overlay.style.zIndex = settings.hideTopBarInFullscreen ? '52000' : '3000';
 }
 
 function refreshReaderMenuLabels() {
     const settings = ensureSettings();
-    const topBtn = document.getElementById('novel_reader_dev_toggle_topbar');
-    const bottomBtn = document.getElementById('novel_reader_dev_toggle_bottombar');
+    const topBtn = document.getElementById('novel_reader_dev_action_toggle_topbar');
+    const bottomBtn = document.getElementById('novel_reader_dev_action_toggle_bottombar');
+    const nameBtn = document.getElementById('novel_reader_dev_action_toggle_names');
+    const avatarBtn = document.getElementById('novel_reader_dev_action_toggle_avatars');
     if (topBtn) topBtn.textContent = settings.hideTopBarInFullscreen ? '显示顶栏' : '隐藏顶栏';
     if (bottomBtn) bottomBtn.textContent = settings.hideBottomBarInFullscreen ? '显示底栏' : '隐藏底栏';
+    if (nameBtn) nameBtn.textContent = settings.showNames ? '隐藏名字' : '显示名字';
+    if (avatarBtn) avatarBtn.textContent = settings.showAvatars ? '隐藏头像' : '显示头像';
 }
 
 /* ▼▼▼ 本地测试版：应用阅读布局（气泡/经典）与书籍背景 ▼▼▼ */
@@ -694,16 +770,14 @@ function refreshBackgroundControls() {
     bgSelect.disabled = settings.backgroundLibrary.length === 0;
 }
 
-/* ▼▼▼ 本地测试版：字体控件刷新（系统字体 + 上传字体 + URL 字体） ▼▼▼ */
 function refreshFontControls() {
     const settings = ensureSettings();
     const fontSelect = document.getElementById('novel_reader_dev_font_select');
     if (!fontSelect) return;
-
-    fontSelect.innerHTML = settings.fontLibrary.length
-        ? settings.fontLibrary.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name || '未命名字体')}</option>`).join('')
-        : '<option value="font-system-default">系统默认</option>';
-    fontSelect.value = settings.activeFontId || 'font-system-default';
+    fontSelect.innerHTML = settings.fontLibrary
+        .map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`)
+        .join('');
+    fontSelect.value = settings.activeFontId;
 }
 
 function applyReaderVisualMode() {
@@ -717,6 +791,8 @@ function applyReaderVisualMode() {
     const activeBg = getBackgroundById(settings, settings.activeBackgroundId);
     const presetKind = activeBg?.presetKind || 'dark';
     overlay.setAttribute('data-book-bg', presetKind);
+    const activeFont = getActiveFont(settings);
+    overlay.style.setProperty('--nr-dev-font-family', activeFont.family);
 
     /* ▼▼▼ 本地测试版：经典模式下启用图库背景（内置与上传统一） ▼▼▼ */
     if (settings.readerLayout === 'classic' && activeBg?.type === 'uploaded' && activeBg?.dataUrl) {
@@ -731,28 +807,18 @@ function applyReaderVisualMode() {
         overlay.style.backgroundRepeat = '';
     }
 
-    const fontCss = buildFontCss(settings);
-    const styleId = 'novel_reader_dev_runtime_font';
-    let styleEl = document.getElementById(styleId);
-    if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = styleId;
-        document.head.appendChild(styleEl);
+    /* ▼▼▼ 返回键颜色：根据背景明暗自动切换（浅底深色，深底浅色） ▼▼▼ */
+    const setTone = (isLight) => overlay.setAttribute('data-back-tone', isLight ? 'dark' : 'light');
+    if (presetKind === 'light') {
+        setTone(true);
+    } else if (activeBg?.type === 'uploaded' && activeBg?.dataUrl) {
+        estimateImageLuminance(activeBg.dataUrl).then((luma) => {
+            if (luma == null) return setTone(false);
+            setTone(luma > 0.62);
+        }).catch(() => setTone(false));
+    } else {
+        setTone(false);
     }
-    styleEl.textContent = `${fontCss.fontFaceCss}
-        #${OVERLAY_ID} { --nr-dev-font-family: ${fontCss.fontFamily}; --nr-dev-avatar-size: ${settings.avatarSize}px; }`;
-
-    /* ▼▼▼ 本地测试版：用户自定义 CSS（高级排版与头像细调入口） ▼▼▼ */
-    const customStyleId = 'novel_reader_dev_custom_css';
-    let customStyleEl = document.getElementById(customStyleId);
-    if (!customStyleEl) {
-        customStyleEl = document.createElement('style');
-        customStyleEl.id = customStyleId;
-        document.head.appendChild(customStyleEl);
-    }
-    customStyleEl.textContent = settings.customCss ? `#${OVERLAY_ID} { }\n${settings.customCss}` : '';
-
-    void updateBackButtonTone();
 }
 
 /* ▼▼▼ 本地测试版：渲染主流程 ▼▼▼ */
@@ -763,7 +829,6 @@ function renderReader({ resetPage = false } = {}) {
     const empty = overlay.querySelector('#novel_reader_dev_empty');
     const prevBtn = overlay.querySelector('#novel_reader_dev_prev');
     const nextBtn = overlay.querySelector('#novel_reader_dev_next');
-    const meta = overlay.querySelector('#novel_reader_dev_meta');
     const model = buildReaderModel();
     currentReaderModel = model;
     const pages = model.pages;
@@ -771,7 +836,9 @@ function renderReader({ resetPage = false } = {}) {
     overlay.setAttribute('data-view-mode', settings.viewMode);
     overlay.classList.toggle('novel-reader-dev-book-flow', settings.mergeMessagesAsBook);
     refreshBackgroundControls();
+    refreshFontControls();
     applyReaderVisualMode();
+    applyCustomCss();
     applyFullscreenVisibility();
     content.style.setProperty('--nr-dev-font-size', `${settings.fontSize}px`);
     content.style.setProperty('--nr-dev-line-height', String(settings.lineHeight));
@@ -781,16 +848,12 @@ function renderReader({ resetPage = false } = {}) {
     content.style.setProperty('--nr-dev-text-align', settings.textAlign);
     content.style.setProperty('--nr-dev-first-line-indent', `${settings.firstLineIndent}em`);
     content.style.setProperty('--nr-dev-content-width', `${settings.contentWidth}px`);
-    content.style.setProperty('--nr-dev-article-gap', `${settings.articleGap}px`);
-    content.style.setProperty('--nr-dev-title-scale', String(settings.titleScale));
-    content.style.setProperty('--nr-dev-title-margin-bottom', `${settings.titleMarginBottom}px`);
 
     if (!pages.length) {
         content.innerHTML = '';
         empty.classList.remove('displayNone');
         prevBtn.disabled = true;
         nextBtn.disabled = true;
-        meta.textContent = `模式: ${settings.viewMode === 'paging' ? '左右翻页' : '上下滚动'} / 空内容`;
         renderTocPanel();
         return;
     }
@@ -807,7 +870,6 @@ function renderReader({ resetPage = false } = {}) {
         renderVerticalMode(content, pages, settings);
         prevBtn.disabled = true;
         nextBtn.disabled = true;
-        meta.textContent = '模式: 上下滚动';
         return;
     }
 
@@ -823,9 +885,9 @@ function renderVerticalMode(content, pages, settings) {
 
     const html = pages.map((item, idx) => {
         const speakerLabel = item.chapterSpeaker || item.chapterTitle || '';
-        const chapterTitle = item.partIndex === 1 ? `<h2 class="novel-reader-dev-chapter-title">${escapeHtml(item.chapterTitle || `第 ${item.chapterIndex + 1} 章`)}</h2>` : '';
-        const title = settings.showNames ? `<div class="novel-reader-dev-speaker">${escapeHtml(speakerLabel)}</div>` : '';
-        const avatars = renderChapterAvatarsHtml(item.chapterAvatars, settings, { onlyFirstPart: true, partIndex: item.partIndex });
+        const chapterTitle = item.showChapterTitle ? `<h2 class="novel-reader-dev-chapter-title">${escapeHtml(item.chapterTitle || `第 ${item.chapterIndex + 1} 章`)}</h2>` : '';
+        const title = settings.showNames && !settings.showAvatars ? `<div class="novel-reader-dev-speaker">${escapeHtml(speakerLabel)}</div>` : '';
+        const avatars = renderAvatarStripHtml(item, settings);
         return `
             <section class="novel-reader-dev-article">
                 ${chapterTitle}
@@ -836,162 +898,7 @@ function renderVerticalMode(content, pages, settings) {
         `;
     }).join('');
 
-    content.innerHTML = `
-        <div class="novel-reader-dev-scroll">${html}</div>
-        <button class="novel-reader-dev-tap-zone-center" aria-label="打开阅读菜单"></button>
-    `;
-}
-
-/* ▼▼▼ 本地测试版：创建分页页片（普通动画与拖拽仿真共用） ▼▼▼ */
-function createPagingPageElement(page, settings) {
-    const node = document.createElement('div');
-    node.className = 'novel-reader-dev-page';
-    const avatars = renderChapterAvatarsHtml(page.chapterAvatars, settings, { onlyFirstPart: true, partIndex: page.partIndex });
-    node.innerHTML = `
-        <div class="novel-reader-dev-page-inner">
-            ${page.partIndex === 1 ? `<h2 class="novel-reader-dev-chapter-title">${escapeHtml(page.chapterTitle || `第 ${page.chapterIndex + 1} 章`)}</h2>` : ''}
-            ${settings.showNames ? `<div class="novel-reader-dev-speaker">${escapeHtml(page.chapterSpeaker || '')}</div>` : ''}
-            ${avatars}
-            <div class="novel-reader-dev-text">${formatBookTextHtml(page.text)}</div>
-        </div>
-    `;
-    return node;
-}
-
-function clearDragInlineStyle(element) {
-    if (!element) return;
-    element.style.transform = '';
-    element.style.opacity = '';
-    element.style.transition = '';
-    element.style.filter = '';
-}
-
-/* ▼▼▼ 本地测试版：实时拖拽仿真翻页（拖动中动态卷页，松手判定翻页/回弹） ▼▼▼ */
-function updateSimulationDragFrame(state, ratio) {
-    const currentPage = state.currentPageEl;
-    const targetPage = state.targetPageEl;
-    const direction = state.direction;
-    const rotateOut = 28 * ratio;
-    const shiftOut = 14 * ratio;
-    const rotateIn = 26 * (1 - ratio);
-    const shiftIn = 12 * (1 - ratio);
-    const sign = direction > 0 ? 1 : -1;
-
-    currentPage.style.transform = `perspective(1400px) rotateY(${sign * rotateOut}deg) translateX(${-sign * shiftOut}%) scale(${1 - ratio * 0.015})`;
-    currentPage.style.opacity = `${1 - ratio * 0.55}`;
-    currentPage.style.filter = `drop-shadow(${sign * 12}px 0 16px rgba(0,0,0,${0.18 + ratio * 0.14}))`;
-
-    targetPage.style.transform = `perspective(1400px) rotateY(${-sign * rotateIn}deg) translateX(${sign * shiftIn}%) scale(${0.985 + ratio * 0.015})`;
-    targetPage.style.opacity = `${0.7 + ratio * 0.3}`;
-    targetPage.style.filter = `drop-shadow(${-sign * 10}px 0 14px rgba(0,0,0,${0.14 + ratio * 0.12}))`;
-}
-
-function cancelSimulationDrag() {
-    if (!dragState) return;
-    const state = dragState;
-    dragState = null;
-    pageTransitioning = false;
-
-    state.currentPageEl.style.transition = 'transform 180ms ease, opacity 180ms ease, filter 180ms ease';
-    state.targetPageEl.style.transition = 'transform 180ms ease, opacity 180ms ease, filter 180ms ease';
-    clearDragInlineStyle(state.currentPageEl);
-    state.targetPageEl.style.opacity = '0';
-    state.targetPageEl.style.transform = '';
-    state.targetPageEl.style.filter = '';
-    setTimeout(() => {
-        state.targetPageEl.remove();
-        clearDragInlineStyle(state.currentPageEl);
-        state.currentPageEl.classList.remove('nr-dev-sim-drag-current');
-    }, 190);
-}
-
-function commitSimulationDrag(step) {
-    if (!dragState) return;
-    const state = dragState;
-    const pages = state.pages;
-    const settings = state.settings;
-    const targetIndex = Math.max(0, Math.min(pages.length - 1, currentPageIndex + step));
-    if (targetIndex === currentPageIndex) {
-        cancelSimulationDrag();
-        return;
-    }
-
-    const targetPage = state.targetPageEl;
-    targetPage.style.transition = 'transform 160ms ease, opacity 160ms ease, filter 160ms ease';
-    targetPage.style.transform = 'perspective(1400px) rotateY(0deg) translateX(0) scale(1)';
-    targetPage.style.opacity = '1';
-    targetPage.style.filter = '';
-
-    state.currentPageEl.style.transition = 'transform 160ms ease, opacity 160ms ease, filter 160ms ease';
-    state.currentPageEl.style.opacity = '0';
-    state.currentPageEl.style.transform = `perspective(1400px) rotateY(${step > 0 ? 30 : -30}deg) translateX(${step > 0 ? -16 : 16}%)`;
-
-    dragState = null;
-    currentPageIndex = targetIndex;
-    setTimeout(() => {
-        const overlay = document.getElementById(OVERLAY_ID);
-        const content = overlay?.querySelector('#novel_reader_dev_content');
-        if (content) {
-            renderPagingMode(content, pages, settings, { animate: false, direction: step });
-        }
-        pageTransitioning = false;
-        updatePagingControls(pages.length);
-        renderTocPanel();
-    }, 170);
-}
-
-function startSimulationDrag({ stage, pointerId, startX, pages, settings }) {
-    if (dragState || pageTransitioning || menuVisible) return;
-    const currentPageEl = stage.querySelector('.novel-reader-dev-page');
-    if (!currentPageEl) return;
-    dragState = {
-        stage,
-        pointerId,
-        startX,
-        direction: 0,
-        ratio: 0,
-        pages,
-        settings,
-        currentPageEl,
-        targetPageEl: null,
-        targetIndex: -1,
-    };
-}
-
-function moveSimulationDrag(clientX) {
-    if (!dragState) return;
-    const state = dragState;
-    const stageRect = state.stage.getBoundingClientRect();
-    const width = Math.max(320, stageRect.width);
-    const dx = clientX - state.startX;
-    if (!state.direction) {
-        if (Math.abs(dx) < 8) return;
-        state.direction = dx < 0 ? 1 : -1;
-        state.targetIndex = currentPageIndex + state.direction;
-        if (state.targetIndex < 0 || state.targetIndex >= state.pages.length) {
-            cancelSimulationDrag();
-            return;
-        }
-        state.targetPageEl = createPagingPageElement(state.pages[state.targetIndex], state.settings);
-        state.targetPageEl.classList.add('nr-dev-sim-drag-target');
-        state.currentPageEl.classList.add('nr-dev-sim-drag-current');
-        state.stage.appendChild(state.targetPageEl);
-    }
-    const raw = (state.direction > 0 ? -dx : dx) / width;
-    state.ratio = Math.max(0, Math.min(1, raw));
-    updateSimulationDragFrame(state, state.ratio);
-}
-
-function endSimulationDrag() {
-    if (!dragState) return;
-    const state = dragState;
-    const threshold = 0.30;
-    if (state.ratio >= threshold && state.direction !== 0) {
-        pageTransitioning = true;
-        commitSimulationDrag(state.direction);
-    } else {
-        cancelSimulationDrag();
-    }
+    content.innerHTML = `<div class="novel-reader-dev-scroll">${html}</div>`;
 }
 
 /* ▼▼▼ 本地测试版：左右翻页模式 ▼▼▼ */
@@ -1004,60 +911,67 @@ function renderPagingMode(content, pages, settings, { animate = false, direction
         content.innerHTML = `
             <div class="novel-reader-dev-stage"></div>
             <button class="novel-reader-dev-tap-zone left" data-step="-1" aria-label="上一页"></button>
-            <button class="novel-reader-dev-tap-zone-center" aria-label="打开阅读菜单"></button>
+            <button class="novel-reader-dev-tap-zone center" data-step="0" aria-label="打开阅读菜单"></button>
             <button class="novel-reader-dev-tap-zone right" data-step="1" aria-label="下一页"></button>
         `;
     }
 
     const stage = content.querySelector('.novel-reader-dev-stage');
     if (!stage) return;
-    if (dragState) {
-        dragState = null;
-    }
-    stage.setAttribute('data-page-effect', settings.pageEffect);
 
     const current = pages[currentPageIndex];
-    const nextPage = createPagingPageElement(current, settings);
+    const pageHtml = `
+        <div class="novel-reader-dev-page-inner">
+            ${current.showChapterTitle ? `<h2 class="novel-reader-dev-chapter-title">${escapeHtml(current.chapterTitle || `第 ${current.chapterIndex + 1} 章`)}</h2>` : ''}
+            ${settings.showNames && !settings.showAvatars ? `<div class="novel-reader-dev-speaker">${escapeHtml(current.chapterSpeaker || '')}</div>` : ''}
+            ${renderAvatarStripHtml(current, settings)}
+            <div class="novel-reader-dev-text">${formatBookTextHtml(current.text)}</div>
+        </div>
+    `;
 
     const oldPage = stage.querySelector('.novel-reader-dev-page');
     if (!oldPage) {
         stage.innerHTML = '';
-        stage.appendChild(nextPage);
+        const page = document.createElement('div');
+        page.className = 'novel-reader-dev-page';
+        page.innerHTML = pageHtml;
+        stage.appendChild(page);
         pageTransitioning = false;
         return;
     }
 
     if (settings.pageEffect === 'none' || !animate) {
-        stage.innerHTML = '';
-        stage.appendChild(nextPage);
+        oldPage.classList.remove('nr-dev-fade-out', 'nr-dev-fade-in', 'nr-dev-slide-out-left', 'nr-dev-slide-out-right', 'nr-dev-slide-in-right', 'nr-dev-slide-in-left');
+        oldPage.innerHTML = pageHtml;
         pageTransitioning = false;
         return;
     }
 
     const forward = direction >= 0;
     pageTransitioning = true;
-    if (settings.pageEffect === 'fade') {
-        oldPage.classList.add('nr-dev-fade-out');
-        nextPage.classList.add('nr-dev-fade-in');
-    } else if (settings.pageEffect === 'simulation') {
-        oldPage.classList.add(forward ? 'nr-dev-sim-out-next' : 'nr-dev-sim-out-prev');
-        nextPage.classList.add(forward ? 'nr-dev-sim-in-next' : 'nr-dev-sim-in-prev');
-    } else {
-        oldPage.classList.add(forward ? 'nr-dev-slide-out-left' : 'nr-dev-slide-out-right');
-        nextPage.classList.add(forward ? 'nr-dev-slide-in-right' : 'nr-dev-slide-in-left');
-    }
+    const inClass = settings.pageEffect === 'fade'
+        ? 'nr-dev-fade-in'
+        : (forward ? 'nr-dev-slide-in-right' : 'nr-dev-slide-in-left');
+    const inDuration = settings.pageEffect === 'fade' ? 140 : 170;
 
-    stage.appendChild(nextPage);
-    setTimeout(() => {
-        oldPage.remove();
-        nextPage.classList.remove('nr-dev-fade-in', 'nr-dev-slide-in-right', 'nr-dev-slide-in-left', 'nr-dev-sim-in-next', 'nr-dev-sim-in-prev');
+    oldPage.classList.remove('nr-dev-fade-out', 'nr-dev-fade-in', 'nr-dev-slide-out-left', 'nr-dev-slide-out-right', 'nr-dev-slide-in-right', 'nr-dev-slide-in-left');
+    let finished = false;
+    const finish = () => {
+        if (finished) return;
+        finished = true;
+        oldPage.classList.remove('nr-dev-fade-out', 'nr-dev-fade-in', 'nr-dev-slide-out-left', 'nr-dev-slide-out-right', 'nr-dev-slide-in-right', 'nr-dev-slide-in-left');
         pageTransitioning = false;
         if (queuedPageStep !== 0) {
             const step = queuedPageStep;
             queuedPageStep = 0;
             movePage(step);
         }
-    }, 420);
+    };
+    oldPage.innerHTML = pageHtml;
+    void oldPage.offsetWidth;
+    oldPage.classList.add(inClass);
+    oldPage.addEventListener('animationend', finish, { once: true });
+    setTimeout(finish, inDuration + 80);
 }
 
 /* ▼▼▼ 本地测试版：统一更新分页状态显示与按钮状态 ▼▼▼ */
@@ -1065,17 +979,8 @@ function updatePagingControls(totalPages) {
     const overlay = document.getElementById(OVERLAY_ID);
     const prevBtn = overlay?.querySelector('#novel_reader_dev_prev');
     const nextBtn = overlay?.querySelector('#novel_reader_dev_next');
-    const meta = overlay?.querySelector('#novel_reader_dev_meta');
     if (prevBtn) prevBtn.disabled = currentPageIndex <= 0;
     if (nextBtn) nextBtn.disabled = currentPageIndex >= Math.max(0, totalPages - 1);
-    const currentPage = currentReaderModel.pages[currentPageIndex];
-    if (meta) {
-        if (currentPage?.chapterTitle) {
-            meta.textContent = `模式: 左右翻页 / ${currentPage.chapterTitle}`;
-        } else {
-            meta.textContent = '模式: 左右翻页';
-        }
-    }
 }
 
 /* ▼▼▼ 本地测试版：目录渲染与跳章 ▼▼▼ */
@@ -1106,7 +1011,6 @@ function renderTocPanel() {
 function movePage(step) {
     const settings = ensureSettings();
     if (settings.viewMode !== 'paging') return;
-    if (dragState) return;
     if (pageTransitioning && step !== 0) {
         queuedPageStep = step > 0 ? 1 : -1;
         return;
@@ -1138,82 +1042,59 @@ function bindOverlayEvents(overlay) {
     });
     overlay.querySelector('#novel_reader_dev_prev')?.addEventListener('click', () => movePage(-1));
     overlay.querySelector('#novel_reader_dev_next')?.addEventListener('click', () => movePage(1));
-    overlay.querySelector('#novel_reader_dev_toggle_topbar')?.addEventListener('click', () => {
+    overlay.querySelector('#novel_reader_dev_toc_close')?.addEventListener('click', () => {
+        document.getElementById('novel_reader_dev_toc_panel')?.classList.add('displayNone');
+    });
+    overlay.querySelector('#novel_reader_dev_action_toggle_topbar')?.addEventListener('click', () => {
         const settings = ensureSettings();
         settings.hideTopBarInFullscreen = !settings.hideTopBarInFullscreen;
         saveSettingsDebounced();
         applyFullscreenVisibility();
         refreshReaderMenuLabels();
     });
-    overlay.querySelector('#novel_reader_dev_toggle_bottombar')?.addEventListener('click', () => {
+    overlay.querySelector('#novel_reader_dev_action_toggle_bottombar')?.addEventListener('click', () => {
         const settings = ensureSettings();
         settings.hideBottomBarInFullscreen = !settings.hideBottomBarInFullscreen;
         saveSettingsDebounced();
         applyFullscreenVisibility();
         refreshReaderMenuLabels();
     });
-    overlay.querySelector('#novel_reader_dev_toc_close')?.addEventListener('click', () => {
-        document.getElementById('novel_reader_dev_toc_panel')?.classList.add('displayNone');
-    });
-
-    /* ▼▼▼ 本地测试版：仿真翻页拖拽手势（pointer 统一鼠标与触屏） ▼▼▼ */
-    overlay.addEventListener('pointerdown', (event) => {
+    overlay.querySelector('#novel_reader_dev_action_toggle_names')?.addEventListener('click', () => {
         const settings = ensureSettings();
-        if (settings.viewMode !== 'paging' || settings.pageEffect !== 'simulation') return;
-        if (event.button !== 0) return;
-        if (menuVisible) return;
-        if (event.target.closest('.novel-reader-dev-tap-zone') || event.target.closest('.novel-reader-dev-tap-zone-center')) return;
-        if (event.target.closest('.novel-reader-dev-menu') || event.target.closest('.novel-reader-dev-toc-panel') || event.target.closest('.novel-reader-dev-back-btn')) return;
-        const stage = event.target.closest('.novel-reader-dev-stage');
-        if (!stage) return;
-        if (pageTransitioning) return;
-        startSimulationDrag({
-            stage,
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            pages: currentReaderModel.pages || [],
-            settings,
-        });
+        settings.showNames = !settings.showNames;
+        saveSettingsDebounced();
+        refreshReaderMenuLabels();
+        renderReader({ resetPage: false });
     });
-
-    overlay.addEventListener('pointermove', (event) => {
-        if (!dragState) return;
-        if (dragState.pointerId !== event.pointerId) return;
-        event.preventDefault();
-        moveSimulationDrag(event.clientX);
-    }, { passive: false });
-
-    overlay.addEventListener('pointerup', (event) => {
-        if (!dragState) return;
-        if (dragState.pointerId !== event.pointerId) return;
-        endSimulationDrag();
-    });
-
-    overlay.addEventListener('pointercancel', (event) => {
-        if (!dragState) return;
-        if (dragState.pointerId !== event.pointerId) return;
-        cancelSimulationDrag();
+    overlay.querySelector('#novel_reader_dev_action_toggle_avatars')?.addEventListener('click', () => {
+        const settings = ensureSettings();
+        settings.showAvatars = !settings.showAvatars;
+        saveSettingsDebounced();
+        refreshReaderMenuLabels();
+        renderReader({ resetPage: false });
     });
 
     overlay.addEventListener('click', (event) => {
+        const settings = ensureSettings();
+        const content = document.getElementById('novel_reader_dev_content');
+        /* ▼▼▼ 上下滚动模式：点击屏幕正中间也可呼出菜单 ▼▼▼ */
+        if (settings.viewMode === 'vertical' && content?.contains(event.target) && !event.target.closest('#novel_reader_dev_center_menu')) {
+            const ratio = event.clientX / Math.max(window.innerWidth, 1);
+            if (ratio >= 0.41 && ratio <= 0.59) {
+                document.getElementById('novel_reader_dev_center_menu')?.classList.toggle('displayNone');
+                refreshReaderMenuLabels();
+                return;
+            }
+        }
+
         const tapZone = event.target.closest('.novel-reader-dev-tap-zone');
         if (tapZone) {
             const step = Number(tapZone.getAttribute('data-step') ?? 0);
-            if (!Number.isNaN(step) && step !== 0) {
-                movePage(step);
-            }
-            return;
-        }
-        const centerTap = event.target.closest('.novel-reader-dev-tap-zone-center');
-        if (centerTap) {
-            const menu = document.getElementById('novel_reader_dev_menu');
-            if (menu) {
-                menuVisible = !menuVisible;
-                menu.classList.toggle('displayNone', !menuVisible);
-                if (!menuVisible) {
-                    document.getElementById('novel_reader_dev_toc_panel')?.classList.add('displayNone');
-                }
+            if (!Number.isNaN(step) && step === 0) {
+                document.getElementById('novel_reader_dev_center_menu')?.classList.toggle('displayNone');
                 refreshReaderMenuLabels();
+            } else if (!Number.isNaN(step) && step !== 0) {
+                movePage(step);
             }
             return;
         }
@@ -1227,10 +1108,11 @@ function bindOverlayEvents(overlay) {
             }
             return;
         }
-        const menu = document.getElementById('novel_reader_dev_menu');
-        if (menu && !menu.classList.contains('displayNone') && !menu.contains(event.target)) {
-            menu.classList.add('displayNone');
-            menuVisible = false;
+        const centerMenu = document.getElementById('novel_reader_dev_center_menu');
+        if (centerMenu && !centerMenu.classList.contains('displayNone')) {
+            if (!centerMenu.contains(event.target) && !event.target.closest('.novel-reader-dev-tap-zone[data-step="0"]')) {
+                centerMenu.classList.add('displayNone');
+            }
         }
     });
 
@@ -1248,7 +1130,6 @@ function bindOverlayEvents(overlay) {
     overlay.addEventListener('touchstart', (event) => {
         const settings = ensureSettings();
         if (settings.viewMode !== 'paging') return;
-        if (settings.pageEffect === 'simulation') return;
         const point = event.touches?.[0];
         if (!point) return;
         touching = true;
@@ -1260,7 +1141,6 @@ function bindOverlayEvents(overlay) {
     overlay.addEventListener('touchmove', (event) => {
         const settings = ensureSettings();
         if (settings.viewMode !== 'paging' || !touching) return;
-        if (settings.pageEffect === 'simulation') return;
         const point = event.touches?.[0];
         if (!point) return;
         const dx = Math.abs(point.clientX - touchStartX);
@@ -1274,7 +1154,6 @@ function bindOverlayEvents(overlay) {
     overlay.addEventListener('touchend', (event) => {
         const settings = ensureSettings();
         if (settings.viewMode !== 'paging' || !touching) return;
-        if (settings.pageEffect === 'simulation') return;
         touching = false;
         const point = event.changedTouches?.[0];
         if (!point) return;
@@ -1295,7 +1174,6 @@ function bindOverlayEvents(overlay) {
     overlay.addEventListener('swiped-left', (event) => {
         const settings = ensureSettings();
         if (settings.viewMode !== 'paging') return;
-        if (settings.pageEffect === 'simulation') return;
         if (!overlay.contains(event.target)) return;
         movePage(1);
     });
@@ -1303,7 +1181,6 @@ function bindOverlayEvents(overlay) {
     overlay.addEventListener('swiped-right', (event) => {
         const settings = ensureSettings();
         if (settings.viewMode !== 'paging') return;
-        if (settings.pageEffect === 'simulation') return;
         if (!overlay.contains(event.target)) return;
         movePage(-1);
     });
@@ -1315,6 +1192,7 @@ function bindOverlayEvents(overlay) {
         if (event.key === 'ArrowLeft') return movePage(-1);
         if (event.key === 'ArrowRight') return movePage(1);
     });
+
 }
 
 /* ▼▼▼ 本地测试版：设置面板 ▼▼▼ */
@@ -1329,7 +1207,7 @@ function renderSettingsPanel() {
     wrapper.innerHTML = `
         <div class="inline-drawer">
             <div class="inline-drawer-toggle inline-drawer-header">
-                <b>Novel Reader Dev / 阅读模式本地测试版</b>
+                <b>小说阅读模式</b>
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
@@ -1342,8 +1220,8 @@ function renderSettingsPanel() {
                     <label class="flex-container alignItemsCenter marginTopBot5">
                         <span class="flex1">阅读方式</span>
                         <select id="novel_reader_dev_view_mode" class="text_pole">
-                            <option value="vertical">滚动</option>
-                            <option value="paging">翻页</option>
+                            <option value="vertical">上下滚动</option>
+                            <option value="paging">左右翻页</option>
                         </select>
                     </label>
                     <label class="flex-container alignItemsCenter marginTopBot5">
@@ -1351,11 +1229,10 @@ function renderSettingsPanel() {
                         <select id="novel_reader_dev_page_effect" class="text_pole">
                             <option value="slide">覆盖</option>
                             <option value="fade">淡入</option>
-                            <option value="simulation">仿真</option>
                             <option value="none">无</option>
                         </select>
                     </label>
-                    <small class="novel-reader-dev-help">仿真模式会模拟纸页翻转，性能开销更大。</small>
+                    <small class="novel-reader-dev-help">当前版本保留稳定动画：覆盖与淡入；“无”表示瞬时切页。</small>
                     <label class="flex-container alignItemsCenter marginTopBot5">
                         <span class="flex1">阅读布局</span>
                         <select id="novel_reader_dev_reader_layout" class="text_pole">
@@ -1364,6 +1241,7 @@ function renderSettingsPanel() {
                         </select>
                     </label>
                     <small class="novel-reader-dev-help">气泡偏聊天感，经典偏纸书感。</small>
+                    <small class="novel-reader-dev-help">阅读时：左侧点上一页，右侧点下一页，中间点呼出阅读菜单。</small>
                 </div>
 
                 <div class="novel-reader-dev-settings-group">
@@ -1373,15 +1251,34 @@ function renderSettingsPanel() {
                         <input id="novel_reader_dev_chapter_mode" type="checkbox">
                         <span>按轮分章</span>
                     </label>
+                    <small class="novel-reader-dev-help">开启后按对话“轮次”分章；关闭后按消息逐条分章。</small>
+                    <label class="flex-container alignItemsCenter marginTopBot5">
+                        <span class="flex1">每章包含几轮对话</span>
+                        <select id="novel_reader_dev_chapter_grouping" class="text_pole">
+                            <option value="pair">每章 1 轮（推荐）</option>
+                            <option value="fixed">自定义：每章多轮</option>
+                        </select>
+                    </label>
+                    <label class="flex-container alignItemsCenter marginTopBot5">
+                        <span class="flex1">每章轮数</span>
+                        <input id="novel_reader_dev_rounds_per_chapter" type="number" class="text_pole widthNatural" min="1" max="20" step="1">
+                    </label>
+                    <small class="novel-reader-dev-help">“1 轮”= 你说一句 + 角色回复一句。</small>
                     <label class="checkbox_label">
                         <input id="novel_reader_dev_merge_book" type="checkbox">
                         <span>合并正文</span>
                     </label>
+                    <small class="novel-reader-dev-help">开启后会把章节内多条消息拼成连续正文，弱化聊天分隔感。</small>
+                    <label class="checkbox_label">
+                        <input id="novel_reader_dev_show_avatars" type="checkbox">
+                        <span>显示头像</span>
+                    </label>
+                    <small class="novel-reader-dev-help">开启后阅读页展示 user/char 头像，关闭则纯文本。</small>
                 </div>
 
                 <div class="novel-reader-dev-settings-group">
                     <h4>全屏与沉浸</h4>
-                    <small class="novel-reader-dev-help">隐藏酒馆 UI，只保留阅读内容。顶栏+底栏都隐藏时会自动进入纯净阅读，并可点屏幕中间呼出菜单。</small>
+                    <small class="novel-reader-dev-help">隐藏酒馆 UI，只保留阅读内容。</small>
                     <label class="checkbox_label">
                         <input id="novel_reader_dev_hide_topbar" type="checkbox">
                         <span>隐藏顶栏</span>
@@ -1390,10 +1287,16 @@ function renderSettingsPanel() {
                         <input id="novel_reader_dev_hide_bottombar" type="checkbox">
                         <span>隐藏底栏</span>
                     </label>
+                    <label class="checkbox_label">
+                        <input id="novel_reader_dev_immersive_text_only" type="checkbox">
+                        <span>纯文字沉浸</span>
+                    </label>
+                    <small class="novel-reader-dev-help">纯文字模式会隐藏多数按钮，只保留左上返回键。</small>
+                    <small class="novel-reader-dev-help">当顶栏/底栏不隐藏时，阅读层会自动让出可点击区域，不影响发送与菜单操作。</small>
                 </div>
 
                 <div class="novel-reader-dev-settings-group">
-                    <h4>背景与排版</h4>
+                    <h4>背景</h4>
                     <small class="novel-reader-dev-help">背景统一图库：内置黑/白/透明 + 可上传自定义。</small>
                     <label class="flex-container alignItemsCenter marginTopBot5">
                         <span class="flex1">背景</span>
@@ -1405,108 +1308,14 @@ function renderSettingsPanel() {
                         <button id="novel_reader_dev_remove_bg_btn" class="menu_button menu_button_icon">删除选中背景</button>
                         <input id="novel_reader_dev_bg_upload_input" type="file" accept="image/*" hidden>
                     </div>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">字号</span>
-                        <input id="novel_reader_dev_font_size" type="number" class="text_pole widthNatural" min="14" max="42" step="1">
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">行距</span>
-                        <input id="novel_reader_dev_line_height" type="number" class="text_pole widthNatural" min="1.2" max="2.6" step="0.1">
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">段距</span>
-                        <input id="novel_reader_dev_paragraph_spacing" type="number" class="text_pole widthNatural" min="0" max="48" step="1">
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">字距</span>
-                        <input id="novel_reader_dev_letter_spacing" type="number" class="text_pole widthNatural" min="-1" max="6" step="0.1">
-                    </label>
-                    <small class="novel-reader-dev-help">排版调整会在阅读与导出中同步生效。</small>
                 </div>
+
                 <div class="novel-reader-dev-settings-group">
-                    <h4>头像显示</h4>
-                    <small class="novel-reader-dev-help">按当前酒馆头像规则显示 user/char 头像；可用 CSS 继续自定义位置、大小和风格。</small>
-                    <label class="checkbox_label">
-                        <input id="novel_reader_dev_show_avatars" type="checkbox">
-                        <span>显示头像</span>
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">头像位置</span>
-                        <select id="novel_reader_dev_avatar_placement" class="text_pole">
-                            <option value="split">分边（user 右 / char 左）</option>
-                            <option value="left">全部靠左</option>
-                            <option value="right">全部靠右</option>
-                        </select>
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">头像形状</span>
-                        <select id="novel_reader_dev_avatar_shape" class="text_pole">
-                            <option value="circle">圆形</option>
-                            <option value="rounded">圆角</option>
-                            <option value="square">方形</option>
-                        </select>
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">头像大小</span>
-                        <input id="novel_reader_dev_avatar_size" type="number" class="text_pole widthNatural" min="22" max="90" step="1">
-                    </label>
-                </div>
-                <div class="novel-reader-dev-settings-group">
-                    <h4>字体</h4>
-                    <small class="novel-reader-dev-help">支持本地字体上传和字体链接导入；导入后会长期保存，阅读与导出都可沿用。</small>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">当前字体</span>
-                        <select id="novel_reader_dev_font_select" class="text_pole"></select>
-                    </label>
-                    <div class="flex-container flexGap5 marginTopBot5">
-                        <button id="novel_reader_dev_upload_font_btn" class="menu_button menu_button_icon">上传字体文件</button>
-                        <button id="novel_reader_dev_remove_font_btn" class="menu_button menu_button_icon">删除选中字体</button>
-                        <input id="novel_reader_dev_font_upload_input" type="file" accept=".ttf,.otf,.woff,.woff2,font/*" hidden>
-                    </div>
-                    <div class="flex-container flexGap5 marginTopBot5">
-                        <input id="novel_reader_dev_font_url_input" type="text" class="text_pole flex1" placeholder="https://example.com/font.woff2">
-                        <button id="novel_reader_dev_add_font_url_btn" class="menu_button menu_button_icon">导入链接字体</button>
-                    </div>
-                    <small class="novel-reader-dev-help">建议优先使用 woff2；外链字体在离线阅读器可能无法加载。</small>
-                </div>
-                <div class="novel-reader-dev-settings-group">
-                    <h4>高级排版（图2风格）</h4>
-                    <small class="novel-reader-dev-help">这里是更细颗粒的排版参数，适合你说的“阅读 App 级”微调。</small>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">对齐方式</span>
-                        <select id="novel_reader_dev_text_align" class="text_pole">
-                            <option value="justify">两端对齐</option>
-                            <option value="left">左对齐</option>
-                        </select>
-                    </label>
-                    <small class="novel-reader-dev-help">两端对齐更像书籍排版，左对齐更像聊天阅读。</small>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">首行缩进(em)</span>
-                        <input id="novel_reader_dev_first_line_indent" type="number" class="text_pole widthNatural" min="0" max="4" step="0.1">
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">正文宽度(px)</span>
-                        <input id="novel_reader_dev_content_width" type="number" class="text_pole widthNatural" min="560" max="1400" step="10">
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">章节块间距(px)</span>
-                        <input id="novel_reader_dev_article_gap" type="number" class="text_pole widthNatural" min="0" max="60" step="1">
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">标题字号倍率</span>
-                        <input id="novel_reader_dev_title_scale" type="number" class="text_pole widthNatural" min="1" max="2.2" step="0.05">
-                    </label>
-                    <label class="flex-container alignItemsCenter marginTopBot5">
-                        <span class="flex1">标题下间距(px)</span>
-                        <input id="novel_reader_dev_title_margin_bottom" type="number" class="text_pole widthNatural" min="0" max="42" step="1">
-                    </label>
-                    <small class="novel-reader-dev-help">这些参数会同步影响阅读界面和导出结果。</small>
-                </div>
-                <div class="novel-reader-dev-settings-group">
-                    <h4>高级 CSS 自定义</h4>
-                    <small class="novel-reader-dev-help">你可以写 CSS 精确控制头像位置、正文细节、特殊动画等（仅影响本插件阅读层）。</small>
-                    <textarea id="novel_reader_dev_custom_css" class="text_pole" rows="7" placeholder=".novel-reader-dev-avatar-item { box-shadow: 0 0 0 1px rgba(255,255,255,.2); }"></textarea>
-                    <small class="novel-reader-dev-help">建议逐步修改并测试，错误 CSS 可能导致显示异常。</small>
+                    <h4>自定义 CSS</h4>
+                    <small class="novel-reader-dev-help">如需高级样式，请在此输入 CSS（例如间距、颜色、阴影）。</small>
+                    <label class="marginTopBot5">自定义 CSS</label>
+                    <textarea id="novel_reader_dev_custom_css" class="text_pole" rows="6" placeholder=".novel-reader-dev-avatar{ box-shadow: 0 0 0 2px #fff; }"></textarea>
+                    <small class="novel-reader-dev-help">会实时生效并自动保存。</small>
                 </div>
                 <div class="novel-reader-dev-settings-group">
                     <h4>导出</h4>
@@ -1515,7 +1324,9 @@ function renderSettingsPanel() {
                         <button id="novel_reader_dev_export_html" class="menu_button menu_button_icon">导出 HTML</button>
                         <button id="novel_reader_dev_export_epub" class="menu_button menu_button_icon">导出 EPUB</button>
                     </div>
-                    <small class="novel-reader-dev-help">HTML（更像网页，样式还原高）：桌面推荐 Edge/Chrome；安卓推荐 Kiwi。EPUB（阅读器兼容强）：安卓推荐 ReadEra（稳定）/Moon+（排版强）/Lithium（轻量）；iOS 推荐 Apple Books。</small>
+                    <small class="novel-reader-dev-help">导出仅用于外部阅读 App 阅读，不支持回导入酒馆继续对话。</small>
+                    <small class="novel-reader-dev-help">更推荐 EPUB：目录分页稳定，但仅保留静态排版，不支持交互。</small>
+                    <small class="novel-reader-dev-help">EPUB 推荐阅读 App：小米多看、Reeden。</small>
                 </div>
                 <div class="flex-container flexGap5 marginTop10">
                     <button id="novel_reader_dev_open" class="menu_button menu_button_icon">打开阅读模式</button>
@@ -1538,61 +1349,40 @@ function bindSettingsPanel() {
     const removeBgBtn = document.getElementById('novel_reader_dev_remove_bg_btn');
     const bgUploadInput = document.getElementById('novel_reader_dev_bg_upload_input');
     const chapterMode = document.getElementById('novel_reader_dev_chapter_mode');
+    const chapterGrouping = document.getElementById('novel_reader_dev_chapter_grouping');
+    const roundsPerChapter = document.getElementById('novel_reader_dev_rounds_per_chapter');
     const mergeBook = document.getElementById('novel_reader_dev_merge_book');
+    const showAvatars = document.getElementById('novel_reader_dev_show_avatars');
     const hideTopBar = document.getElementById('novel_reader_dev_hide_topbar');
     const hideBottomBar = document.getElementById('novel_reader_dev_hide_bottombar');
-    const showAvatars = document.getElementById('novel_reader_dev_show_avatars');
-    const avatarPlacement = document.getElementById('novel_reader_dev_avatar_placement');
-    const avatarShape = document.getElementById('novel_reader_dev_avatar_shape');
-    const avatarSize = document.getElementById('novel_reader_dev_avatar_size');
-    const fontSize = document.getElementById('novel_reader_dev_font_size');
-    const lineHeight = document.getElementById('novel_reader_dev_line_height');
-    const paragraphSpacing = document.getElementById('novel_reader_dev_paragraph_spacing');
-    const letterSpacing = document.getElementById('novel_reader_dev_letter_spacing');
-    const textAlign = document.getElementById('novel_reader_dev_text_align');
-    const firstLineIndent = document.getElementById('novel_reader_dev_first_line_indent');
-    const contentWidth = document.getElementById('novel_reader_dev_content_width');
-    const articleGap = document.getElementById('novel_reader_dev_article_gap');
-    const titleScale = document.getElementById('novel_reader_dev_title_scale');
-    const titleMarginBottom = document.getElementById('novel_reader_dev_title_margin_bottom');
+    const immersiveTextOnly = document.getElementById('novel_reader_dev_immersive_text_only');
     const customCss = document.getElementById('novel_reader_dev_custom_css');
-    const fontSelect = document.getElementById('novel_reader_dev_font_select');
-    const uploadFontBtn = document.getElementById('novel_reader_dev_upload_font_btn');
-    const removeFontBtn = document.getElementById('novel_reader_dev_remove_font_btn');
-    const fontUploadInput = document.getElementById('novel_reader_dev_font_upload_input');
-    const fontUrlInput = document.getElementById('novel_reader_dev_font_url_input');
-    const addFontUrlBtn = document.getElementById('novel_reader_dev_add_font_url_btn');
     const exportHtmlBtn = document.getElementById('novel_reader_dev_export_html');
     const exportEpubBtn = document.getElementById('novel_reader_dev_export_epub');
-    if (!viewMode || !pageEffect || !readerLayout || !backgroundSelect || !uploadBgBtn || !removeBgBtn || !bgUploadInput || !chapterMode || !mergeBook || !hideTopBar || !hideBottomBar || !showAvatars || !avatarPlacement || !avatarShape || !avatarSize || !fontSize || !lineHeight || !paragraphSpacing || !letterSpacing || !textAlign || !firstLineIndent || !contentWidth || !articleGap || !titleScale || !titleMarginBottom || !customCss || !fontSelect || !uploadFontBtn || !removeFontBtn || !fontUploadInput || !fontUrlInput || !addFontUrlBtn || !exportHtmlBtn || !exportEpubBtn) return;
+    if (!viewMode || !pageEffect || !readerLayout || !backgroundSelect || !uploadBgBtn || !removeBgBtn || !bgUploadInput || !chapterMode || !chapterGrouping || !roundsPerChapter || !mergeBook || !showAvatars || !hideTopBar || !hideBottomBar || !immersiveTextOnly || !customCss || !exportHtmlBtn || !exportEpubBtn) return;
 
     viewMode.value = settings.viewMode;
     pageEffect.value = settings.pageEffect;
     readerLayout.value = settings.readerLayout;
     backgroundSelect.value = settings.activeBackgroundId;
     chapterMode.checked = settings.chapterMode;
+    chapterGrouping.value = settings.chapterGrouping;
+    roundsPerChapter.value = String(settings.roundsPerChapter);
     mergeBook.checked = settings.mergeMessagesAsBook;
+    showAvatars.checked = settings.showAvatars;
     hideTopBar.checked = settings.hideTopBarInFullscreen;
     hideBottomBar.checked = settings.hideBottomBarInFullscreen;
-    showAvatars.checked = settings.showAvatars;
-    avatarPlacement.value = settings.avatarPlacement;
-    avatarShape.value = settings.avatarShape;
-    avatarSize.value = String(settings.avatarSize);
-    fontSize.value = String(settings.fontSize);
-    lineHeight.value = String(settings.lineHeight);
-    paragraphSpacing.value = String(settings.paragraphSpacing);
-    letterSpacing.value = String(settings.letterSpacing);
-    textAlign.value = settings.textAlign;
-    firstLineIndent.value = String(settings.firstLineIndent);
-    contentWidth.value = String(settings.contentWidth);
-    articleGap.value = String(settings.articleGap);
-    titleScale.value = String(settings.titleScale);
-    titleMarginBottom.value = String(settings.titleMarginBottom);
+    immersiveTextOnly.checked = settings.immersiveTextOnly;
     customCss.value = settings.customCss;
     refreshBackgroundControls();
-    refreshFontControls();
 
     const rerender = () => renderReader({ resetPage: false });
+    const refreshChapterControls = () => {
+        const enabled = chapterMode.checked;
+        chapterGrouping.disabled = !enabled;
+        roundsPerChapter.disabled = !enabled || chapterGrouping.value !== 'fixed';
+    };
+    refreshChapterControls();
 
     const onModeChange = () => {
         settings.viewMode = viewMode.value;
@@ -1631,6 +1421,21 @@ function bindSettingsPanel() {
     chapterMode.addEventListener('change', () => {
         settings.chapterMode = chapterMode.checked;
         currentPageIndex = 0;
+        refreshChapterControls();
+        saveSettingsDebounced();
+        rerender();
+    });
+
+    chapterGrouping.addEventListener('change', () => {
+        settings.chapterGrouping = chapterGrouping.value;
+        refreshChapterControls();
+        saveSettingsDebounced();
+        rerender();
+    });
+
+    roundsPerChapter.addEventListener('change', () => {
+        settings.roundsPerChapter = Math.max(1, Math.min(20, Number(roundsPerChapter.value) || DEFAULT_SETTINGS.roundsPerChapter));
+        roundsPerChapter.value = String(settings.roundsPerChapter);
         saveSettingsDebounced();
         rerender();
     });
@@ -1638,6 +1443,13 @@ function bindSettingsPanel() {
     mergeBook.addEventListener('change', () => {
         settings.mergeMessagesAsBook = mergeBook.checked;
         saveSettingsDebounced();
+        rerender();
+    });
+
+    showAvatars.addEventListener('change', () => {
+        settings.showAvatars = showAvatars.checked;
+        saveSettingsDebounced();
+        refreshReaderMenuLabels();
         rerender();
     });
 
@@ -1655,192 +1467,18 @@ function bindSettingsPanel() {
         refreshReaderMenuLabels();
     });
 
-    showAvatars.addEventListener('change', () => {
-        settings.showAvatars = showAvatars.checked;
+    immersiveTextOnly.addEventListener('change', () => {
+        settings.immersiveTextOnly = immersiveTextOnly.checked;
         saveSettingsDebounced();
+        applyFullscreenVisibility();
+        refreshReaderMenuLabels();
         rerender();
     });
 
-    avatarPlacement.addEventListener('change', () => {
-        settings.avatarPlacement = avatarPlacement.value;
+    customCss.addEventListener('input', () => {
+        settings.customCss = customCss.value;
         saveSettingsDebounced();
-        rerender();
-    });
-
-    avatarShape.addEventListener('change', () => {
-        settings.avatarShape = avatarShape.value;
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    avatarSize.addEventListener('change', () => {
-        settings.avatarSize = Math.max(22, Math.min(90, Number(avatarSize.value) || DEFAULT_SETTINGS.avatarSize));
-        avatarSize.value = String(settings.avatarSize);
-        saveSettingsDebounced();
-        applyReaderVisualMode();
-        rerender();
-    });
-
-    fontSize.addEventListener('change', () => {
-        settings.fontSize = Math.max(14, Math.min(42, Number(fontSize.value) || DEFAULT_SETTINGS.fontSize));
-        fontSize.value = String(settings.fontSize);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    lineHeight.addEventListener('change', () => {
-        settings.lineHeight = Math.max(1.2, Math.min(2.6, Number(lineHeight.value) || DEFAULT_SETTINGS.lineHeight));
-        lineHeight.value = String(settings.lineHeight);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    paragraphSpacing.addEventListener('change', () => {
-        settings.paragraphSpacing = Math.max(0, Math.min(48, Number(paragraphSpacing.value) || DEFAULT_SETTINGS.paragraphSpacing));
-        paragraphSpacing.value = String(settings.paragraphSpacing);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    letterSpacing.addEventListener('change', () => {
-        settings.letterSpacing = Math.max(-1, Math.min(6, Number(letterSpacing.value) || DEFAULT_SETTINGS.letterSpacing));
-        letterSpacing.value = String(settings.letterSpacing);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    textAlign.addEventListener('change', () => {
-        settings.textAlign = textAlign.value;
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    firstLineIndent.addEventListener('change', () => {
-        settings.firstLineIndent = Math.max(0, Math.min(4, Number(firstLineIndent.value) || DEFAULT_SETTINGS.firstLineIndent));
-        firstLineIndent.value = String(settings.firstLineIndent);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    contentWidth.addEventListener('change', () => {
-        settings.contentWidth = Math.max(560, Math.min(1400, Number(contentWidth.value) || DEFAULT_SETTINGS.contentWidth));
-        contentWidth.value = String(settings.contentWidth);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    articleGap.addEventListener('change', () => {
-        settings.articleGap = Math.max(0, Math.min(60, Number(articleGap.value) || DEFAULT_SETTINGS.articleGap));
-        articleGap.value = String(settings.articleGap);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    titleScale.addEventListener('change', () => {
-        settings.titleScale = Math.max(1, Math.min(2.2, Number(titleScale.value) || DEFAULT_SETTINGS.titleScale));
-        titleScale.value = String(settings.titleScale);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    titleMarginBottom.addEventListener('change', () => {
-        settings.titleMarginBottom = Math.max(0, Math.min(42, Number(titleMarginBottom.value) || DEFAULT_SETTINGS.titleMarginBottom));
-        titleMarginBottom.value = String(settings.titleMarginBottom);
-        saveSettingsDebounced();
-        rerender();
-    });
-
-    customCss.addEventListener('change', () => {
-        settings.customCss = String(customCss.value || '');
-        saveSettingsDebounced();
-        applyReaderVisualMode();
-        rerender();
-    });
-
-    fontSelect.addEventListener('change', () => {
-        settings.activeFontId = fontSelect.value;
-        saveSettingsDebounced();
-        applyReaderVisualMode();
-        rerender();
-    });
-
-    uploadFontBtn.addEventListener('click', () => fontUploadInput.click());
-    fontUploadInput.addEventListener('change', () => {
-        const file = fontUploadInput.files?.[0];
-        if (!file) return;
-        const valid = /\.(ttf|otf|woff2?|TTF|OTF|WOFF2?)$/.test(file.name) || file.type.startsWith('font/');
-        if (!valid) {
-            notify('请选择字体文件（ttf/otf/woff/woff2）。', 'warning');
-            return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => {
-            const dataUrl = String(reader.result || '');
-            if (!dataUrl.startsWith('data:')) {
-                notify('字体读取失败，请重试。', 'error');
-                return;
-            }
-            const id = `font_${Date.now()}`;
-            settings.fontLibrary.push({
-                id,
-                name: file.name.replace(/\.[^/.]+$/, ''),
-                type: 'uploaded',
-                dataUrl,
-            });
-            settings.activeFontId = id;
-            saveSettingsDebounced();
-            refreshFontControls();
-            applyReaderVisualMode();
-            rerender();
-            notify('字体已导入并保存。', 'success');
-        };
-        reader.readAsDataURL(file);
-        fontUploadInput.value = '';
-    });
-
-    addFontUrlBtn.addEventListener('click', () => {
-        const url = String(fontUrlInput.value || '').trim();
-        if (!/^https?:\\/\\//i.test(url)) {
-            notify('请输入有效的字体链接（http/https）。', 'warning');
-            return;
-        }
-        const id = `font_${Date.now()}`;
-        let name = '';
-        try {
-            const parsed = new URL(url);
-            name = decodeURIComponent(parsed.pathname.split('/').pop() || '链接字体').replace(/\.[^/.]+$/, '');
-        } catch {
-            name = '链接字体';
-        }
-        settings.fontLibrary.push({
-            id,
-            name: name || '链接字体',
-            type: 'url',
-            url,
-        });
-        settings.activeFontId = id;
-        saveSettingsDebounced();
-        refreshFontControls();
-        applyReaderVisualMode();
-        rerender();
-        notify('链接字体已添加并保存。', 'success');
-    });
-
-    removeFontBtn.addEventListener('click', () => {
-        const id = fontSelect.value;
-        if (!id || id === 'font-system-default') {
-            notify('系统默认字体不能删除。', 'warning');
-            return;
-        }
-        settings.fontLibrary = settings.fontLibrary.filter(item => item.id !== id);
-        if (!settings.fontLibrary.some(item => item.id === settings.activeFontId)) {
-            settings.activeFontId = 'font-system-default';
-        }
-        saveSettingsDebounced();
-        refreshFontControls();
-        applyReaderVisualMode();
-        rerender();
-        notify('已删除选中字体。', 'success');
+        applyCustomCss();
     });
 
     uploadBgBtn.addEventListener('click', () => bgUploadInput.click());

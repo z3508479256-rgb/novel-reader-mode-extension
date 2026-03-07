@@ -8,6 +8,7 @@
     background: linear-gradient(160deg, #10131b 0%, #0c0f17 100%);
     color: #e9ecf5;
     overscroll-behavior: contain;
+    --nr-dev-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 /* ▼▼▼ 本地测试版：打开时锁背景滚动，避免“看起来只能上下滑”错觉 ▼▼▼ */
@@ -23,6 +24,24 @@ body.novel-reader-dev-hide-topbar #top-settings-holder {
 
 body.novel-reader-dev-hide-bottombar #form_sheld {
     display: none !important;
+}
+
+/* ▼▼▼ 本地测试版：工具栏（桌面放顶部，移动端会放到底部） ▼▼▼ */
+/* ▼▼▼ 阅读模式：中间点按菜单的顶部信息条 ▼▼▼ */
+.novel-reader-dev-meta-pill {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    opacity: 0.86;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(9, 11, 16, 0.4);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
 }
 
 /* ▼▼▼ 本地测试版：左上角 SVG 返回键（用于纯文字模式下退出） ▼▼▼ */
@@ -42,21 +61,40 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     justify-content: center;
 }
 
+.novel-reader-dev-overlay[data-back-tone="dark"] .novel-reader-dev-back-btn {
+    color: #232323;
+    opacity: 0.62;
+}
+
+.novel-reader-dev-overlay[data-back-tone="light"] .novel-reader-dev-back-btn {
+    color: #eaf0ff;
+    opacity: 0.54;
+}
+
 .novel-reader-dev-back-btn svg {
     width: 20px;
     height: 20px;
     fill: currentColor;
 }
 
-/* ▼▼▼ 本地测试版：返回键按背景明暗自动换色 ▼▼▼ */
-.novel-reader-dev-overlay[data-back-tone="light"] .novel-reader-dev-back-btn {
-    color: #e8efff;
-    text-shadow: 0 0 8px rgba(0, 0, 0, 0.4);
+.novel-reader-dev-title {
+    font-size: 13px;
+    opacity: 0.92;
+    white-space: nowrap;
 }
 
-.novel-reader-dev-overlay[data-back-tone="dark"] .novel-reader-dev-back-btn {
-    color: #1a2230;
-    text-shadow: 0 0 8px rgba(255, 255, 255, 0.42);
+.novel-reader-dev-meta {
+    font-size: 12px;
+    opacity: 0.75;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.novel-reader-dev-actions {
+    display: flex;
+    gap: 6px;
 }
 
 /* ▼▼▼ 本地测试版：正文区域排版变量 ▼▼▼ */
@@ -64,14 +102,9 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     --nr-dev-font-size: 20px;
     --nr-dev-line-height: 1.8;
     --nr-dev-page-padding: 20px;
-    --nr-dev-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    --nr-dev-avatar-size: 38px;
-    --nr-dev-text-align: justify;
-    --nr-dev-first-line-indent: 0em;
     --nr-dev-content-width: 920px;
-    --nr-dev-article-gap: 14px;
-    --nr-dev-title-scale: 1.15;
-    --nr-dev-title-margin-bottom: 12px;
+    --nr-dev-text-align: left;
+    --nr-dev-first-line-indent: 0em;
     flex: 1;
     min-height: 0;
     position: relative;
@@ -94,7 +127,7 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
 }
 
 .novel-reader-dev-overlay.novel-reader-dev-layout-classic .novel-reader-dev-page-inner {
-    width: min(var(--nr-dev-content-width), 100%);
+    width: min(calc(var(--nr-dev-content-width) + 80px), 100%);
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -123,16 +156,16 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
 }
 
 .novel-reader-dev-text {
-    font-family: var(--nr-dev-font-family);
     font-size: var(--nr-dev-font-size);
     line-height: var(--nr-dev-line-height);
     letter-spacing: var(--nr-dev-letter-spacing);
+    font-family: var(--nr-dev-font-family);
     word-break: break-word;
-    text-align: var(--nr-dev-text-align);
 }
 
 .novel-reader-dev-text p {
     margin: 0 0 var(--nr-dev-paragraph-spacing) 0;
+    text-align: var(--nr-dev-text-align);
     text-indent: var(--nr-dev-first-line-indent);
 }
 
@@ -146,53 +179,6 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     margin-bottom: 10px;
 }
 
-/* ▼▼▼ 本地测试版：章节头像显示（可通过 CSS 继续自定义） ▼▼▼ */
-.novel-reader-dev-avatars {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 12px 0;
-}
-
-.novel-reader-dev-avatars.avatar-placement-left {
-    justify-content: flex-start;
-}
-
-.novel-reader-dev-avatars.avatar-placement-right {
-    justify-content: flex-end;
-}
-
-.novel-reader-dev-avatars.avatar-placement-split .novel-reader-dev-avatar-item.is-user {
-    margin-left: auto;
-}
-
-.novel-reader-dev-avatar-item {
-    width: var(--nr-dev-avatar-size);
-    height: var(--nr-dev-avatar-size);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.04);
-}
-
-.novel-reader-dev-avatars.avatar-shape-circle .novel-reader-dev-avatar-item {
-    border-radius: 999px;
-}
-
-.novel-reader-dev-avatars.avatar-shape-rounded .novel-reader-dev-avatar-item {
-    border-radius: 10px;
-}
-
-.novel-reader-dev-avatars.avatar-shape-square .novel-reader-dev-avatar-item {
-    border-radius: 2px;
-}
-
-.novel-reader-dev-avatar-item img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-}
-
 /* ▼▼▼ 本地测试版：上下滚动模式 ▼▼▼ */
 .novel-reader-dev-vertical .novel-reader-dev-scroll {
     height: 100%;
@@ -203,7 +189,7 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
 
 .novel-reader-dev-article {
     max-width: var(--nr-dev-content-width);
-    margin: 0 auto var(--nr-dev-article-gap) auto;
+    margin: 0 auto 14px auto;
     border-radius: 12px;
     padding: var(--nr-dev-page-padding);
     background: rgba(255, 255, 255, 0.04);
@@ -216,8 +202,6 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     height: 100%;
     overflow: hidden;
     touch-action: pan-x;
-    -webkit-user-select: none;
-    user-select: none;
 }
 
 .novel-reader-dev-page {
@@ -227,21 +211,8 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     justify-content: center;
     align-items: stretch;
     will-change: transform, opacity;
-}
-
-/* ▼▼▼ 本地测试版：拖拽仿真时的页片状态 ▼▼▼ */
-.novel-reader-dev-page.nr-dev-sim-drag-current,
-.novel-reader-dev-page.nr-dev-sim-drag-target {
-    will-change: transform, opacity, filter;
-}
-
-.novel-reader-dev-page.nr-dev-sim-drag-target {
-    z-index: 3;
-    opacity: 0.72;
-}
-
-.novel-reader-dev-page.nr-dev-sim-drag-current {
-    z-index: 4;
+    backface-visibility: hidden;
+    transform-style: preserve-3d;
 }
 
 .novel-reader-dev-page-inner {
@@ -261,8 +232,8 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
 }
 
 .novel-reader-dev-chapter-title {
-    margin: 0 0 var(--nr-dev-title-margin-bottom) 0;
-    font-size: calc(var(--nr-dev-font-size) * var(--nr-dev-title-scale));
+    margin: 0 0 12px 0;
+    font-size: calc(var(--nr-dev-font-size) * 1.15);
     line-height: 1.2;
     letter-spacing: 0.8px;
     opacity: 0.95;
@@ -280,34 +251,32 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     cursor: pointer;
 }
 
-/* ▼▼▼ 本地测试版：仿真模式下缩窄点击翻页热区，给拖拽留空间 ▼▼▼ */
-.novel-reader-dev-stage[data-page-effect="simulation"] ~ .novel-reader-dev-tap-zone {
-    width: 18%;
-}
-
-/* ▼▼▼ 本地测试版：屏幕中间点击，呼出阅读菜单 ▼▼▼ */
-.novel-reader-dev-tap-zone-center {
-    position: absolute;
-    top: 40%;
-    left: 28%;
-    width: 44%;
-    height: 20%;
-    border: 0;
-    background: transparent;
-    z-index: 2;
-    cursor: pointer;
-    touch-action: manipulation;
-}
-
 .novel-reader-dev-tap-zone.left {
     left: 0;
+    width: 41%;
 }
 
 .novel-reader-dev-tap-zone.right {
     right: 0;
+    width: 41%;
 }
 
-.novel-reader-dev-overlay:not(.novel-reader-dev-clean) .novel-reader-dev-back-btn {
+.novel-reader-dev-tap-zone.center {
+    left: 41%;
+    width: 18%;
+}
+
+/* ▼▼▼ 本地测试版：纯文字沉浸模式（去按钮，仅保留返回键） ▼▼▼ */
+.novel-reader-dev-overlay.novel-reader-dev-immersive .novel-reader-dev-content {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+    padding-bottom: 0 !important;
+}
+
+.novel-reader-dev-overlay.novel-reader-dev-immersive .novel-reader-dev-meta-pill {
+    display: none;
+}
+
+.novel-reader-dev-overlay:not(.novel-reader-dev-immersive) .novel-reader-dev-back-btn {
     opacity: 0.18;
 }
 
@@ -412,36 +381,49 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     padding: 10px;
 }
 
-/* ▼▼▼ 本地测试版：点击中间后出现的阅读菜单（仿阅读 APP） ▼▼▼ */
-.novel-reader-dev-menu {
+/* ▼▼▼ 阅读模式：中心点按呼出的阅读菜单 ▼▼▼ */
+.novel-reader-dev-center-menu {
     position: absolute;
     left: 50%;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
     transform: translateX(-50%);
     z-index: 7;
-    width: min(720px, calc(100% - 20px));
+    width: min(760px, calc(100% - 20px));
+    border: 1px solid rgba(255, 255, 255, 0.13);
     border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(12, 14, 22, 0.94);
-    padding: 10px;
+    background: rgba(10, 12, 18, 0.78);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
+    padding: 8px;
 }
 
-.novel-reader-dev-menu-meta {
-    font-size: 12px;
-    opacity: 0.78;
-    margin-bottom: 8px;
-}
-
-.novel-reader-dev-menu-actions {
+.novel-reader-dev-center-menu-row {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
 }
 
-.novel-reader-dev-menu-actions .menu_button {
-    min-height: 34px;
+.novel-reader-dev-center-menu-row + .novel-reader-dev-center-menu-row {
+    margin-top: 6px;
+}
+
+/* ▼▼▼ 阅读模式：章节头像条（支持 user/char 头像） ▼▼▼ */
+.novel-reader-dev-avatar-strip {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 10px 0;
+}
+
+.novel-reader-dev-avatar-item {
+    display: inline-flex;
+    align-items: center;
+}
+
+.novel-reader-dev-avatar {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 
 /* ▼▼▼ 本地测试版：设置面板分组样式 ▼▼▼ */
@@ -467,12 +449,12 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
 }
 
 /* ▼▼▼ 本地测试版：翻页动画 ▼▼▼ */
-.nr-dev-fade-in { animation: nr-dev-fade-in 0.26s ease; }
-.nr-dev-fade-out { animation: nr-dev-fade-out 0.26s ease forwards; }
-.nr-dev-slide-in-right { animation: nr-dev-slide-in-right 0.26s ease; }
-.nr-dev-slide-in-left { animation: nr-dev-slide-in-left 0.26s ease; }
-.nr-dev-slide-out-left { animation: nr-dev-slide-out-left 0.26s ease forwards; }
-.nr-dev-slide-out-right { animation: nr-dev-slide-out-right 0.26s ease forwards; }
+.nr-dev-fade-in { animation: nr-dev-fade-in 0.14s linear; }
+.nr-dev-fade-out { animation: nr-dev-fade-out 0.14s linear forwards; }
+.nr-dev-slide-in-right { animation: nr-dev-slide-in-right 0.17s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.nr-dev-slide-in-left { animation: nr-dev-slide-in-left 0.17s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.nr-dev-slide-out-left { animation: nr-dev-slide-out-left 0.17s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.nr-dev-slide-out-right { animation: nr-dev-slide-out-right 0.17s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
 
 @keyframes nr-dev-fade-in {
     from { opacity: 0; }
@@ -483,48 +465,62 @@ body.novel-reader-dev-hide-bottombar #form_sheld {
     to { opacity: 0; }
 }
 @keyframes nr-dev-slide-in-right {
-    from { transform: translateX(14%); opacity: 0.82; }
-    to { transform: translateX(0); opacity: 1; }
+    from { transform: translate3d(10%, 0, 0); opacity: 0.85; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
 }
 @keyframes nr-dev-slide-in-left {
-    from { transform: translateX(-14%); opacity: 0.82; }
-    to { transform: translateX(0); opacity: 1; }
+    from { transform: translate3d(-10%, 0, 0); opacity: 0.85; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
 }
 @keyframes nr-dev-slide-out-left {
-    from { transform: translateX(0); opacity: 1; }
-    to { transform: translateX(-14%); opacity: 0.7; }
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(-10%, 0, 0); opacity: 0.74; }
 }
 @keyframes nr-dev-slide-out-right {
-    from { transform: translateX(0); opacity: 1; }
-    to { transform: translateX(14%); opacity: 0.7; }
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(10%, 0, 0); opacity: 0.74; }
 }
 
-/* ▼▼▼ 本地测试版：移动端阅读菜单适配 ▼▼▼ */
+/* ▼▼▼ 本地测试版：移动端把工具栏放到底部，解决顶部被挡住 ▼▼▼ */
 @media (max-width: 900px) {
     .novel-reader-dev-content {
-        padding-bottom: 14px;
+        padding-bottom: 82px;
     }
 
     .novel-reader-dev-tap-zone {
-        width: 24%;
+        width: 41%;
     }
 
-    .novel-reader-dev-overlay.novel-reader-dev-clean .novel-reader-dev-back-btn {
+    .novel-reader-dev-tap-zone.left {
+        left: 0;
+        width: 41%;
+    }
+
+    .novel-reader-dev-tap-zone.right {
+        right: 0;
+        width: 41%;
+    }
+
+    .novel-reader-dev-tap-zone.center {
+        left: 41%;
+        width: 18%;
+    }
+
+    .novel-reader-dev-overlay.novel-reader-dev-immersive .novel-reader-dev-back-btn {
         top: calc(env(safe-area-inset-top, 0px) + 8px);
         left: 8px;
     }
 
     .novel-reader-dev-toc-panel {
         top: auto;
-        bottom: 92px;
+        bottom: 94px;
     }
 
-    .novel-reader-dev-menu {
-        width: calc(100% - 14px);
+    .novel-reader-dev-center-menu {
         bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
     }
 
-    .novel-reader-dev-menu-actions {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+    .novel-reader-dev-center-menu-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
