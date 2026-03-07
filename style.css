@@ -1,98 +1,226 @@
-/* ▼▼▼ 小说阅读模式：全屏阅读层布局 ▼▼▼ */
-.novel-reader-overlay {
+/* ▼▼▼ 本地测试版：全屏阅读层，层级抬高避免被酒馆顶层 UI 覆盖 ▼▼▼ */
+.novel-reader-dev-overlay {
     position: fixed;
     inset: 0;
-    z-index: 2500;
+    z-index: 52000;
     display: flex;
     flex-direction: column;
-    background: linear-gradient(160deg, #111319 0%, #0f1118 100%);
-    color: #e6e9f2;
+    background: linear-gradient(160deg, #10131b 0%, #0c0f17 100%);
+    color: #e9ecf5;
     overscroll-behavior: contain;
 }
 
-/* ▼▼▼ 小说阅读模式：打开时锁定页面背景滚动 ▼▼▼ */
-body.novel-reader-open {
+/* ▼▼▼ 本地测试版：打开时锁背景滚动，避免“看起来只能上下滑”错觉 ▼▼▼ */
+body.novel-reader-dev-open {
     overflow: hidden;
 }
 
-.novel-reader-toolbar {
+/* ▼▼▼ 本地测试版：全屏阅读时控制酒馆顶/底栏可见性 ▼▼▼ */
+body.novel-reader-dev-hide-topbar #top-bar,
+body.novel-reader-dev-hide-topbar #top-settings-holder {
+    display: none !important;
+}
+
+body.novel-reader-dev-hide-bottombar #form_sheld {
+    display: none !important;
+}
+
+/* ▼▼▼ 本地测试版：左上角 SVG 返回键（用于纯文字模式下退出） ▼▼▼ */
+.novel-reader-dev-back-btn {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    left: 12px;
+    z-index: 8;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    background: transparent;
+    color: #dce6ff;
+    opacity: 0.46;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(10, 11, 16, 0.75);
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
+    justify-content: center;
 }
 
-.novel-reader-title {
-    font-size: 14px;
-    opacity: 0.9;
-    letter-spacing: 0.4px;
+.novel-reader-dev-back-btn svg {
+    width: 20px;
+    height: 20px;
+    fill: currentColor;
 }
 
-.novel-reader-toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+/* ▼▼▼ 本地测试版：返回键按背景明暗自动换色 ▼▼▼ */
+.novel-reader-dev-overlay[data-back-tone="light"] .novel-reader-dev-back-btn {
+    color: #e8efff;
+    text-shadow: 0 0 8px rgba(0, 0, 0, 0.4);
 }
 
-/* ▼▼▼ 小说阅读模式：正文排版变量 ▼▼▼ */
-.novel-reader-content {
-    --novel-font-size: 20px;
-    --novel-line-height: 1.8;
-    --novel-page-padding: 24px;
-    position: relative;
+.novel-reader-dev-overlay[data-back-tone="dark"] .novel-reader-dev-back-btn {
+    color: #1a2230;
+    text-shadow: 0 0 8px rgba(255, 255, 255, 0.42);
+}
+
+/* ▼▼▼ 本地测试版：正文区域排版变量 ▼▼▼ */
+.novel-reader-dev-content {
+    --nr-dev-font-size: 20px;
+    --nr-dev-line-height: 1.8;
+    --nr-dev-page-padding: 20px;
+    --nr-dev-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --nr-dev-avatar-size: 38px;
+    --nr-dev-text-align: justify;
+    --nr-dev-first-line-indent: 0em;
+    --nr-dev-content-width: 920px;
+    --nr-dev-article-gap: 14px;
+    --nr-dev-title-scale: 1.15;
+    --nr-dev-title-margin-bottom: 12px;
     flex: 1;
     min-height: 0;
+    position: relative;
 }
 
-.novel-reader-empty {
+/* ▼▼▼ 本地测试版：书籍模式（弱化消息边界，像连续正文） ▼▼▼ */
+.novel-reader-dev-overlay.novel-reader-dev-book-flow .novel-reader-dev-page-inner,
+.novel-reader-dev-overlay.novel-reader-dev-book-flow .novel-reader-dev-article {
+    border-color: rgba(255, 255, 255, 0.03);
+    background: rgba(255, 255, 255, 0.02);
+    box-shadow: none;
+}
+
+/* ▼▼▼ 本地测试版：阅读布局模式（气泡/经典） ▼▼▼ */
+.novel-reader-dev-overlay.novel-reader-dev-layout-bubble .novel-reader-dev-page-inner {
+    width: min(var(--nr-dev-content-width), 100%);
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.novel-reader-dev-overlay.novel-reader-dev-layout-classic .novel-reader-dev-page-inner {
+    width: min(var(--nr-dev-content-width), 100%);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.novel-reader-dev-overlay.novel-reader-dev-layout-classic[data-book-bg="dark"] {
+    background: linear-gradient(160deg, #10131b 0%, #0c0f17 100%);
+}
+
+.novel-reader-dev-overlay.novel-reader-dev-layout-classic[data-book-bg="light"] {
+    background:
+        radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.2) 0%, transparent 45%),
+        linear-gradient(170deg, #f1f1f1 0%, #e8e8e8 100%);
+    color: #222;
+}
+
+.novel-reader-dev-overlay.novel-reader-dev-layout-classic[data-book-bg="transparent"] {
+    background: transparent;
+    color: #e9ecf5;
+}
+
+.novel-reader-dev-empty {
     margin: auto;
-    opacity: 0.75;
+    opacity: 0.76;
 }
 
-.novel-reader-text {
-    font-size: var(--novel-font-size);
-    line-height: var(--novel-line-height);
+.novel-reader-dev-text {
+    font-family: var(--nr-dev-font-family);
+    font-size: var(--nr-dev-font-size);
+    line-height: var(--nr-dev-line-height);
+    letter-spacing: var(--nr-dev-letter-spacing);
     word-break: break-word;
-    white-space: normal;
+    text-align: var(--nr-dev-text-align);
 }
 
-.novel-reader-speaker {
+.novel-reader-dev-text p {
+    margin: 0 0 var(--nr-dev-paragraph-spacing) 0;
+    text-indent: var(--nr-dev-first-line-indent);
+}
+
+.novel-reader-dev-text p:last-child {
+    margin-bottom: 0;
+}
+
+.novel-reader-dev-speaker {
     font-size: 13px;
-    opacity: 0.75;
+    opacity: 0.74;
     margin-bottom: 10px;
 }
 
-/* ▼▼▼ 小说阅读模式：上下滚动小说流样式 ▼▼▼ */
-.novel-reader-vertical .novel-reader-scroll {
+/* ▼▼▼ 本地测试版：章节头像显示（可通过 CSS 继续自定义） ▼▼▼ */
+.novel-reader-dev-avatars {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px 0;
+}
+
+.novel-reader-dev-avatars.avatar-placement-left {
+    justify-content: flex-start;
+}
+
+.novel-reader-dev-avatars.avatar-placement-right {
+    justify-content: flex-end;
+}
+
+.novel-reader-dev-avatars.avatar-placement-split .novel-reader-dev-avatar-item.is-user {
+    margin-left: auto;
+}
+
+.novel-reader-dev-avatar-item {
+    width: var(--nr-dev-avatar-size);
+    height: var(--nr-dev-avatar-size);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.novel-reader-dev-avatars.avatar-shape-circle .novel-reader-dev-avatar-item {
+    border-radius: 999px;
+}
+
+.novel-reader-dev-avatars.avatar-shape-rounded .novel-reader-dev-avatar-item {
+    border-radius: 10px;
+}
+
+.novel-reader-dev-avatars.avatar-shape-square .novel-reader-dev-avatar-item {
+    border-radius: 2px;
+}
+
+.novel-reader-dev-avatar-item img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* ▼▼▼ 本地测试版：上下滚动模式 ▼▼▼ */
+.novel-reader-dev-vertical .novel-reader-dev-scroll {
     height: 100%;
     overflow-y: auto;
-    padding: 16px;
     touch-action: pan-y;
+    padding: 14px;
 }
 
-.novel-reader-article {
-    max-width: 900px;
-    margin: 0 auto 18px auto;
-    padding: var(--novel-page-padding);
+.novel-reader-dev-article {
+    max-width: var(--nr-dev-content-width);
+    margin: 0 auto var(--nr-dev-article-gap) auto;
     border-radius: 12px;
+    padding: var(--nr-dev-page-padding);
     background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* ▼▼▼ 小说阅读模式：单页翻页布局 ▼▼▼ */
-.novel-reader-paging .novel-reader-stage {
+/* ▼▼▼ 本地测试版：左右翻页模式（明确横向手势） ▼▼▼ */
+.novel-reader-dev-paging .novel-reader-dev-stage {
     position: relative;
     height: 100%;
     overflow: hidden;
     touch-action: pan-x;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
-.novel-reader-page {
+.novel-reader-dev-page {
     position: absolute;
     inset: 0;
     display: flex;
@@ -101,106 +229,302 @@ body.novel-reader-open {
     will-change: transform, opacity;
 }
 
-.novel-reader-page-inner {
-    width: min(900px, 100%);
-    margin: 20px auto;
-    padding: var(--novel-page-padding);
-    border-radius: 12px;
-    overflow-y: hidden;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+/* ▼▼▼ 本地测试版：拖拽仿真时的页片状态 ▼▼▼ */
+.novel-reader-dev-page.nr-dev-sim-drag-current,
+.novel-reader-dev-page.nr-dev-sim-drag-target {
+    will-change: transform, opacity, filter;
 }
 
-.novel-reader-page-meta {
+.novel-reader-dev-page.nr-dev-sim-drag-target {
+    z-index: 3;
+    opacity: 0.72;
+}
+
+.novel-reader-dev-page.nr-dev-sim-drag-current {
+    z-index: 4;
+}
+
+.novel-reader-dev-page-inner {
+    width: min(var(--nr-dev-content-width), 100%);
+    margin: 14px auto;
+    border-radius: 12px;
+    padding: var(--nr-dev-page-padding);
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.novel-reader-dev-page-meta {
     font-size: 12px;
-    opacity: 0.66;
+    opacity: 0.67;
     margin-bottom: 8px;
 }
 
-/* ▼▼▼ 小说阅读模式：淡入淡出动画 ▼▼▼ */
-.nr-fade-in {
-    animation: novel-reader-fade-in 0.24s ease;
+.novel-reader-dev-chapter-title {
+    margin: 0 0 var(--nr-dev-title-margin-bottom) 0;
+    font-size: calc(var(--nr-dev-font-size) * var(--nr-dev-title-scale));
+    line-height: 1.2;
+    letter-spacing: 0.8px;
+    opacity: 0.95;
 }
 
-.nr-fade-out {
-    animation: novel-reader-fade-out 0.24s ease forwards;
+/* ▼▼▼ 本地测试版：点击翻页热区（单击一次翻一页） ▼▼▼ */
+.novel-reader-dev-tap-zone {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 28%;
+    border: 0;
+    background: transparent;
+    z-index: 2;
+    cursor: pointer;
 }
 
-@keyframes novel-reader-fade-in {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
+/* ▼▼▼ 本地测试版：仿真模式下缩窄点击翻页热区，给拖拽留空间 ▼▼▼ */
+.novel-reader-dev-stage[data-page-effect="simulation"] ~ .novel-reader-dev-tap-zone {
+    width: 18%;
 }
 
-@keyframes novel-reader-fade-out {
-    from {
-        opacity: 1;
-    }
-    to {
-        opacity: 0;
-    }
+/* ▼▼▼ 本地测试版：屏幕中间点击，呼出阅读菜单 ▼▼▼ */
+.novel-reader-dev-tap-zone-center {
+    position: absolute;
+    top: 40%;
+    left: 28%;
+    width: 44%;
+    height: 20%;
+    border: 0;
+    background: transparent;
+    z-index: 2;
+    cursor: pointer;
+    touch-action: manipulation;
 }
 
-/* ▼▼▼ 小说阅读模式：左右覆盖滑动动画 ▼▼▼ */
-.nr-slide-in-right {
-    animation: novel-reader-slide-in-right 0.24s ease;
+.novel-reader-dev-tap-zone.left {
+    left: 0;
 }
 
-.nr-slide-in-left {
-    animation: novel-reader-slide-in-left 0.24s ease;
+.novel-reader-dev-tap-zone.right {
+    right: 0;
 }
 
-.nr-slide-out-left {
-    animation: novel-reader-slide-out-left 0.24s ease forwards;
+.novel-reader-dev-overlay:not(.novel-reader-dev-clean) .novel-reader-dev-back-btn {
+    opacity: 0.18;
 }
 
-.nr-slide-out-right {
-    animation: novel-reader-slide-out-right 0.24s ease forwards;
+.nr-dev-sim-in-next {
+    animation: nr-dev-sim-in-next 0.46s cubic-bezier(0.2, 0.72, 0.2, 1);
+    transform-origin: left center;
+    filter: drop-shadow(-14px 0 18px rgba(0, 0, 0, 0.22));
 }
 
-@keyframes novel-reader-slide-in-right {
-    from {
-        transform: translateX(14%);
-        opacity: 0.8;
-    }
-    to {
-        transform: translateX(0);
-        opacity: 1;
-    }
+.nr-dev-sim-out-next {
+    animation: nr-dev-sim-out-next 0.46s cubic-bezier(0.2, 0.72, 0.2, 1) forwards;
+    transform-origin: right center;
+    filter: drop-shadow(14px 0 18px rgba(0, 0, 0, 0.26));
 }
 
-@keyframes novel-reader-slide-in-left {
-    from {
-        transform: translateX(-14%);
-        opacity: 0.8;
-    }
-    to {
-        transform: translateX(0);
-        opacity: 1;
-    }
+.nr-dev-sim-in-prev {
+    animation: nr-dev-sim-in-prev 0.46s cubic-bezier(0.2, 0.72, 0.2, 1);
+    transform-origin: right center;
+    filter: drop-shadow(14px 0 18px rgba(0, 0, 0, 0.22));
 }
 
-@keyframes novel-reader-slide-out-left {
-    from {
-        transform: translateX(0);
-        opacity: 1;
-    }
-    to {
-        transform: translateX(-14%);
-        opacity: 0.7;
-    }
+.nr-dev-sim-out-prev {
+    animation: nr-dev-sim-out-prev 0.46s cubic-bezier(0.2, 0.72, 0.2, 1) forwards;
+    transform-origin: left center;
+    filter: drop-shadow(-14px 0 18px rgba(0, 0, 0, 0.26));
 }
 
-@keyframes novel-reader-slide-out-right {
-    from {
-        transform: translateX(0);
-        opacity: 1;
+/* ▼▼▼ 本地测试版：增强仿真翻页（加大卷页角度与阴影） ▼▼▼ */
+@keyframes nr-dev-sim-in-next {
+    0% { transform: perspective(1400px) rotateY(-26deg) translateX(13%) scale(0.985); opacity: 0.8; }
+    60% { transform: perspective(1400px) rotateY(6deg) translateX(-1%); opacity: 0.96; }
+    100% { transform: perspective(1400px) rotateY(0deg) translateX(0) scale(1); opacity: 1; }
+}
+
+@keyframes nr-dev-sim-out-next {
+    0% { transform: perspective(1400px) rotateY(0deg) translateX(0) scale(1); opacity: 1; }
+    100% { transform: perspective(1400px) rotateY(26deg) translateX(-13%) scale(0.985); opacity: 0.42; }
+}
+
+@keyframes nr-dev-sim-in-prev {
+    0% { transform: perspective(1400px) rotateY(26deg) translateX(-13%) scale(0.985); opacity: 0.8; }
+    60% { transform: perspective(1400px) rotateY(-6deg) translateX(1%); opacity: 0.96; }
+    100% { transform: perspective(1400px) rotateY(0deg) translateX(0) scale(1); opacity: 1; }
+}
+
+@keyframes nr-dev-sim-out-prev {
+    0% { transform: perspective(1400px) rotateY(0deg) translateX(0) scale(1); opacity: 1; }
+    100% { transform: perspective(1400px) rotateY(-26deg) translateX(13%) scale(0.985); opacity: 0.42; }
+}
+
+/* ▼▼▼ 本地测试版：目录面板 ▼▼▼ */
+.novel-reader-dev-toc-panel {
+    position: absolute;
+    right: 12px;
+    top: 12px;
+    z-index: 5;
+    width: min(320px, calc(100% - 24px));
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(12, 14, 22, 0.95);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+
+.novel-reader-dev-toc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.novel-reader-dev-toc-list {
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.novel-reader-dev-toc-item {
+    text-align: left;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.03);
+    color: inherit;
+    padding: 8px 10px;
+    cursor: pointer;
+}
+
+.novel-reader-dev-toc-item.active {
+    border-color: rgba(112, 181, 255, 0.5);
+    background: rgba(112, 181, 255, 0.15);
+}
+
+.novel-reader-dev-toc-empty {
+    opacity: 0.72;
+    padding: 10px;
+}
+
+/* ▼▼▼ 本地测试版：点击中间后出现的阅读菜单（仿阅读 APP） ▼▼▼ */
+.novel-reader-dev-menu {
+    position: absolute;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    transform: translateX(-50%);
+    z-index: 7;
+    width: min(720px, calc(100% - 20px));
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(12, 14, 22, 0.94);
+    padding: 10px;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+
+.novel-reader-dev-menu-meta {
+    font-size: 12px;
+    opacity: 0.78;
+    margin-bottom: 8px;
+}
+
+.novel-reader-dev-menu-actions {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.novel-reader-dev-menu-actions .menu_button {
+    min-height: 34px;
+}
+
+/* ▼▼▼ 本地测试版：设置面板分组样式 ▼▼▼ */
+#novel_reader_dev_container .novel-reader-dev-settings-group {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+}
+
+#novel_reader_dev_container .novel-reader-dev-settings-group h4 {
+    margin: 2px 0 8px 0;
+    font-size: 13px;
+    opacity: 0.86;
+}
+
+#novel_reader_dev_container .novel-reader-dev-help {
+    display: block;
+    margin: 0 0 6px 0;
+    opacity: 0.72;
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+/* ▼▼▼ 本地测试版：翻页动画 ▼▼▼ */
+.nr-dev-fade-in { animation: nr-dev-fade-in 0.26s ease; }
+.nr-dev-fade-out { animation: nr-dev-fade-out 0.26s ease forwards; }
+.nr-dev-slide-in-right { animation: nr-dev-slide-in-right 0.26s ease; }
+.nr-dev-slide-in-left { animation: nr-dev-slide-in-left 0.26s ease; }
+.nr-dev-slide-out-left { animation: nr-dev-slide-out-left 0.26s ease forwards; }
+.nr-dev-slide-out-right { animation: nr-dev-slide-out-right 0.26s ease forwards; }
+
+@keyframes nr-dev-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes nr-dev-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+@keyframes nr-dev-slide-in-right {
+    from { transform: translateX(14%); opacity: 0.82; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes nr-dev-slide-in-left {
+    from { transform: translateX(-14%); opacity: 0.82; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes nr-dev-slide-out-left {
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(-14%); opacity: 0.7; }
+}
+@keyframes nr-dev-slide-out-right {
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(14%); opacity: 0.7; }
+}
+
+/* ▼▼▼ 本地测试版：移动端阅读菜单适配 ▼▼▼ */
+@media (max-width: 900px) {
+    .novel-reader-dev-content {
+        padding-bottom: 14px;
     }
-    to {
-        transform: translateX(14%);
-        opacity: 0.7;
+
+    .novel-reader-dev-tap-zone {
+        width: 24%;
+    }
+
+    .novel-reader-dev-overlay.novel-reader-dev-clean .novel-reader-dev-back-btn {
+        top: calc(env(safe-area-inset-top, 0px) + 8px);
+        left: 8px;
+    }
+
+    .novel-reader-dev-toc-panel {
+        top: auto;
+        bottom: 92px;
+    }
+
+    .novel-reader-dev-menu {
+        width: calc(100% - 14px);
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+    }
+
+    .novel-reader-dev-menu-actions {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
