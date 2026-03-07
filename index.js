@@ -1,6 +1,7 @@
-import { chat, eventSource, event_types, saveSettingsDebounced, characters, this_chid, getThumbnailUrl } from '../../../script.js';
-import { extension_settings } from '../../extensions.js';
-import { download } from '../../utils.js';
+/* ▼▼▼ 第三方扩展路径修正：Git 安装目录比内置扩展多一层 third-party ▼▼▼ */
+import { chat, eventSource, event_types, saveSettingsDebounced, characters, this_chid, getThumbnailUrl } from '../../../../script.js';
+import { extension_settings } from '../../../extensions.js';
+import { download } from '../../../utils.js';
 
 /* ▼▼▼ 本地测试版：常量与默认配置（仅用于先验证体验） ▼▼▼ */
 const EXTENSION_KEY = 'novelReaderDev';
