@@ -6,6 +6,6 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Novel Reader Contributors",
-    "version": "1.0.0",
-    "homePage": "https://github.com/your-name/novel-reader-mode-extension"
+    "version": "1.0.1",
+    "homePage": "None"
 }
